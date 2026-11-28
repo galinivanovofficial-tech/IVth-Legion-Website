@@ -39,6 +39,12 @@
 .rmap-us{flex:1 1 380px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:8px 12px;border-radius:9px;border:1px solid var(--border2)}
 .rmap-us b{font-size:14px;letter-spacing:.04em}
 .rmap-us span{font-size:11.5px;color:var(--text-muted)}
+.rmap-us{cursor:pointer}.rmap-us:hover{filter:brightness(1.25)}
+.rmap-back{float:right;font-size:11px!important;padding:2px 8px!important;margin:-2px 0 6px 8px}
+.rmap-gloss{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:4px 16px 16px}
+.rmap-gloss>div{background:var(--dark3);border:1px solid var(--border2);border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.55;color:var(--text-muted)}
+.rmap-gloss h4{margin:0 0 4px;font-size:13px;color:var(--text)}
+.rmap-gloss b{color:var(--text)}
 .rmap-ctl{display:flex;align-items:center;gap:5px}
 .rmap button{background:var(--dark3);color:var(--text);border:1px solid var(--border2);border-radius:6px;padding:4px 9px;font-size:12px;cursor:pointer;white-space:nowrap}
 .rmap button:hover{border-color:var(--gold)}
@@ -128,16 +134,19 @@
     });
     let first = usStatus.findIndex(x => x), last = n - 1;
     while (last > 0 && !usStatus[last]) last--;
-    D = { months: j.months, st, codes, cnt, us: j.us, usStatus, first, last };
+    const uci = j.us.ci || [];
+    const usSt = { name: 'United States', ur: j.us.ur, ci: uci, status: usStatus.map(x => x || 'X'),
+                   c3: uci.map((v, i) => (i >= 3 && v != null && uci[i - 3] != null ? (v / uci[i - 3] - 1) * 100 : null)) };
+    D = { months: j.months, st, codes, cnt, us: j.us, usStatus, usSt, first, last };
     sel = last;
-    if (!selState) selState = codes.find(s => st[s].status[last] === 'R') || codes.find(s => st[s].status[last] === 'V') || 'CA';
+    if (!selState) selState = 'US';
   }
 
   function build() {
     root.innerHTML = `
       <div class="rmap"><div class="rmap-in">
         <div class="rmap-top">
-          <div class="rmap-us" id="rmap-us"></div>
+          <div class="rmap-us" id="rmap-us" title="Show the US overview"></div>
           <div class="rmap-ctl">
             <button data-a="prev" title="Previous month (←)">◀</button>
             <div class="rmap-month" id="rmap-month"></div>
@@ -168,6 +177,7 @@
       </div></div>
       <div class="rmap-tip" id="rmap-tip"></div>`;
     buildMap();
+    document.getElementById('rmap-us').addEventListener('click', () => { selState = 'US'; update(); });
     root.querySelector('.rmap').addEventListener('click', e => {
       const b = e.target.closest('.rmap-ctl button, .rmap-jumps button'); if (!b) return;
       if (b.dataset.j) { stop(); setMonth(D.months.indexOf(b.dataset.j)); return; }
@@ -240,7 +250,7 @@
     why.push(`${c.R} state${c.R === 1 ? '' : 's'} in recession, ${c.V} on the verge`);
     const ub = document.getElementById('rmap-us');
     ub.style.background = COL[us] + '22'; ub.style.borderColor = COL[us] + '88';
-    ub.innerHTML = `<b style="color:${us === 'N' ? '#7fb2ee' : COL[us]}">🇺🇸 ${US_LABEL[us]}</b><span>${fmtM(m)} · ${why.join(' · ')}</span>`;
+    ub.innerHTML = `<b style="color:${us === 'N' ? '#7fb2ee' : COL[us]}">🇺🇸 ${US_LABEL[us]}</b><span>${fmtM(m)} · ${why.join(' · ')}${selState === 'US' ? '' : ' · <u>US overview</u>'}</span>`;
     // map colours
     document.querySelectorAll('#rmap-map g[data-s]').forEach(g => {
       const s = g.dataset.s;
@@ -284,6 +294,7 @@
   }
 
   function side() {
+    if (selState === 'US') return usSide();
     const s = D.st[selState], i = sel, k = s.status[i], m = D.months[i];
     const g = s.gap[i], c = s.c3[i], ur = s.ur[i], nur = D.us.ur[i];
     let run = 0; for (let j = i; j >= 0 && s.status[j] === k; j--) run++;
@@ -296,6 +307,7 @@
     }
     const F = b => (b ? ' <span class="f">● fired</span>' : '');
     document.getElementById('rmap-side').innerHTML = `
+      <button class="rmap-back" data-us>← US overview</button>
       <div class="hd"><h3>${esc(s.name)}</h3><span class="rmap-badge" style="background:${COL[k]}">${LABEL[k]}</span></div>
       <p>${text}</p>
       <div class="rmap-stats">
@@ -307,11 +319,43 @@
       ${mini('Unemployment % (dashed = US), last 3 years', s.ur, D.us.ur, '#5b9bea', 1)}
       ${mini('Coincident index, last 3 years', s.ci, null, '#f0a030', 1)}
       <div class="rmap-mini"><div class="t">${esc(s.name)} since ${D.months[D.first].slice(0, 4)}, click to jump</div>${strip(s)}</div>`;
+    document.querySelector('#rmap-side [data-us]').addEventListener('click', () => { selState = 'US'; update(); });
+    wireStrip();
+  }
+
+  function wireStrip() {
     const sv = document.querySelector('#rmap-side .rmap-strip');
     sv.addEventListener('click', e => {
       const r = sv.getBoundingClientRect();
       stop(); setMonth(Math.round(D.first + (e.clientX - r.left) / r.width * (D.last - D.first)));
     });
+  }
+
+  function usSide() {
+    const i = sel, m = D.months[i], u = D.usSt, k = u.status[i], c = D.cnt[i];
+    const sahm = D.us.sahm[i], rec = D.us.usrec[i], ur = u.ur[i], c3 = u.c3[i];
+    let run = 0; for (let j = i; j >= 0 && u.status[j] === k; j--) run++;
+    const bits = [];
+    bits.push(sahm == null ? 'the national Sahm rule is not available' : `the national Sahm rule is at ${sahm.toFixed(2)}${sahm >= 0.5 ? ' (triggered)' : ' (triggers at 0.50)'}`);
+    if (c3 != null) bits.push(`the national coincident index ${c3 < 0 ? 'fell' : 'grew'} ${Math.abs(c3).toFixed(2)}% over 3 months`);
+    bits.push(`${c.R} state${c.R === 1 ? ' is' : 's are'} in recession and ${c.V} on the verge`);
+    bits.push(rec === 1 ? 'the NBER dates this month inside an official recession' : 'there is no NBER-dated recession');
+    const F = b => (b ? ' <span class="f">● fired</span>' : '');
+    document.getElementById('rmap-side').innerHTML = `
+      <div class="hd"><h3>🇺🇸 United States</h3><span class="rmap-badge" style="background:${COL[k]}">${LABEL[k]}</span></div>
+      <p>The US is ${LABEL[k].toLowerCase()}: ${bits.join(', ')}.</p>
+      <div class="rmap-stats">
+        <div>Unemployment<b>${ur == null ? '—' : ur.toFixed(1) + '%'}</b>national rate</div>
+        <div>Sahm rule${F(sahm != null && sahm >= 0.5)}<b>${sahm == null ? '—' : sgn(sahm, 2) + ' pts'}</b>fires at +0.50</div>
+        <div>Coincident, 3-mo${F(c3 != null && c3 < 0)}<b>${c3 == null ? '—' : sgn(c3, 2) + '%'}</b>fires below 0%</div>
+        <div>States<b><span style="color:${COL.R}">${c.R}</span> · <span style="color:${COL.V}">${c.V}</span> · <span style="color:#7fb2ee">${c.N}</span></b>recession · verge · fine</div>
+        <div>NBER recession<b>${rec === 1 ? '<span style="color:' + COL.R + '">Yes</span>' : rec === 0 ? 'No' : '—'}</b>official dating</div>
+        <div>${k === 'X' ? 'Months without data' : 'Months ' + LABEL[k].toLowerCase()}<b>${run}</b>as of ${fmtM(m)}</div>
+      </div>
+      ${mini('US unemployment %, last 3 years', u.ur, null, '#5b9bea', 1)}
+      ${mini('US coincident index, last 3 years', u.ci, null, '#f0a030', 1)}
+      <div class="rmap-mini"><div class="t">US status since ${D.months[D.first].slice(0, 4)}, click to jump. Click a state for its detail.</div>${strip(u)}</div>`;
+    wireStrip();
   }
 
   function mini(title, a, b, color) {

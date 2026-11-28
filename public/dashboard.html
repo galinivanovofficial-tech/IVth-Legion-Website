@@ -2344,10 +2344,14 @@ div.ipo-note p{margin:0 0 8px}
             <span class="panel-badge">Monthly</span>
           </div>
           <div id="recession-root"></div>
-          <p class="chart-note" style="margin:4px 16px 16px;">
-            <strong style="color:var(--text);">What it shows:</strong> every US state each month, from two signals: the <em>Sahm gap</em> (3-month average unemployment vs its lowest 3-month average of the past year) and the Philadelphia Fed <em>coincident index</em> (jobs, hours, unemployment and wages) over 3 months. <span style="color:#d9452b">In recession</span>: Sahm gap ≥ 0.5 and the index falling, or the index down 1%+ in 3 months. <span style="color:#f0a030">On the verge</span>: one of the two signals fired, or the Sahm gap ≥ 0.3 with weak growth. This separates a local slump (an oil state in a price collapse) from a national recession.<br>
-            <strong style="color:var(--text);">US status:</strong> in recession during an NBER-dated recession, when the national Sahm rule is triggered with 15+ states in recession, or when 25+ states are in recession; on the verge when the national Sahm rule is 0.3+, 8+ states are in recession, or half the states are in recession or on the verge. Drag the timeline, use ◀ ▶ (or the arrow keys), Play, or the year buttons to go back in time; click a state for its detail. State data comes out monthly with a lag of about 6–8 weeks.
-          </p>
+          <div class="rmap-gloss">
+            <div><h4>📉 Unemployment rate</h4>The share of people who want a job and are looking for one but don't have one. It is the clearest sign of a weakening economy: companies stop hiring, then start cutting. Shown every month for each state and for the US (Bureau of Labor Statistics).</div>
+            <div><h4>🚨 Sahm gap / Sahm rule</h4>A recession alarm built by economist Claudia Sahm. Take the <b>3-month average</b> unemployment rate and compare it with its <b>lowest 3-month average over the past 12 months</b>. If it has risen by <b>0.5 points or more</b>, the rule "fires". It has fired early in every US recession since 1970 (with a few false alarms, such as 2024). The US number is the Fed's official real-time Sahm rule; for each state we compute the same gap.</div>
+            <div><h4>🏭 Coincident index</h4>A monthly index from the Philadelphia Fed that sums up the economy <b>right now</b> in one number, for each state and the US. It combines four things: <b>jobs</b> (payroll employment), <b>hours worked</b> in manufacturing, the <b>unemployment rate</b> and <b>wages</b> adjusted for inflation. We look at its change over 3 months: <b>below 0% means the economy is shrinking</b>.</div>
+            <div><h4>🗺️ How states are rated</h4><b style="color:#d9452b">In recession</b>: Sahm gap ≥ 0.5 <b>and</b> the coincident index falling, or the index down 1%+ in 3 months.<br><b style="color:#f0a030">On the verge</b>: only one of the two signals fired, or the Sahm gap ≥ 0.3 with growth under 0.5%.<br><b style="color:#7fb2ee">Not in recession</b>: neither signal. This separates a local slump (an oil state in a price crash) from a national recession.</div>
+            <div><h4>🇺🇸 How the US is rated</h4><b style="color:#d9452b">In recession</b>: inside an NBER-dated recession, or the national Sahm rule fired with 15+ states in recession, or 25+ states in recession.<br><b style="color:#f0a030">On the verge</b>: national Sahm rule ≥ 0.3, or 8+ states in recession, or half the states in recession or on the verge. The <b>NBER</b> (National Bureau of Economic Research) is the official judge of US recessions; it dates them months later, shown grey on the timeline.</div>
+            <div><h4>🕰️ Using it</h4>Click the status bar for the <b>US overview</b>, or a state for its detail. Go back in time by dragging the timeline, with ◀ ▶ (or the arrow keys), Play, or the year buttons. Data: FRED (St. Louis Fed). State numbers come out monthly, about 6–8 weeks after the month ends.</div>
+          </div>
         </div>
       </div>
       <div class="chart-sub" id="chartSub-halving" style="display:none;">
@@ -3156,7 +3160,7 @@ div.ipo-note p{margin:0 0 8px}
 <script src="mvrvz-chart.js?v=4"></script>
 <script src="eth-regression-chart.js?v=3"></script>
 <script src="halving-chart.js?v=1"></script>
-<script src="recession-map.js?v=4"></script>
+<script src="recession-map.js?v=5"></script>
 <script src="mining-cost.js?v=20261112"></script>
 <script src="mining-cost-chart.js?v=5"></script>
 <script src="youtube.js?v=7"></script>

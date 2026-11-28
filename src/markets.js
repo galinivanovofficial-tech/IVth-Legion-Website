@@ -588,7 +588,7 @@ async function fetchFredApi(id) {
 
 async function fetchStateRecessionLive() {
   {
-    const ids = [...US_STATES.flatMap(([s]) => [s + 'UR', s + 'PHCI']), 'UNRATE', 'SAHMREALTIME', 'USREC'];
+    const ids = [...US_STATES.flatMap(([s]) => [s + 'UR', s + 'PHCI']), 'UNRATE', 'USPHCI', 'SAHMREALTIME', 'USREC'];
     const chunks = [];
     for (let i = 0; i < ids.length; i += 12) chunks.push(ids.slice(i, i + 12)); // fredgraph returns at most 12 series
     let parts;
@@ -611,7 +611,7 @@ async function fetchStateRecessionLive() {
       if (!Object.keys(S[s + 'PHCI'] || {}).length) throw new Error('missing ' + s);
       states[s] = { name, ur: col(s + 'UR', 1), ci: col(s + 'PHCI', 2) };
     }
-    return { months, states, us: { ur: col('UNRATE', 1), sahm: col('SAHMREALTIME', 2), usrec: col('USREC', 0) }, updated: new Date().toISOString() };
+    return { months, states, us: { ur: col('UNRATE', 1), ci: col('USPHCI', 2), sahm: col('SAHMREALTIME', 2), usrec: col('USREC', 0) }, updated: new Date().toISOString() };
   }
 }
 
