@@ -11,13 +11,29 @@ import { config } from './config.js';
 
 const STREAM = 'wss://fstream.binance.com/market/ws/btcusdt@aggTrade';
 const BASE_BIN = 5;
-const RETENTION_MS = 48 * 3600e3;
+// Old trade data is never just deleted: once a candle size has been kept for its window, its candles are
+// merged into the next bigger size (with coarser price rows), so the file stays small and nothing is lost.
+const MIN = 60e3, HOUR = 3600e3, DAY = 864e5, WEEK = 7 * DAY;
+const TIERS = [
+  { ms: MIN, keep: DAY, bin: BASE_BIN },     // 1m candles for 1 day (the live `minutes` map)
+  { ms: 5 * MIN, keep: 2 * DAY, bin: 5 },    // then 5m up to 2 days old
+  { ms: 15 * MIN, keep: 3 * DAY, bin: 10 },  // 15m up to 3 days
+  { ms: HOUR, keep: 7 * DAY, bin: 25 },      // 1h up to a week
+  { ms: 4 * HOUR, keep: 14 * DAY, bin: 50 }, // 4h up to 2 weeks
+  { ms: DAY, keep: 30 * DAY, bin: 100 },     // daily up to a month
+  { ms: WEEK, keep: 365 * DAY, bin: 250 },   // weekly up to a year
+];
+// Candle start, UTC like Binance; weeks start on Monday (1 Jan 1970 was a Thursday).
+const floorTo = (t, ms) => t - ((((t - (ms === WEEK ? 4 * DAY : 0)) % ms) + ms) % ms);
 const REST = 'https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1000';
 const WEIGHT_BUDGET = 1000; // of Binance's 2400/min per-IP request weight
 const SNAPSHOT_FILE = path.join(config.dataDir, 'orderflow-btcusdt.json');
 
 const minutes = new Map(); // minuteStart -> Map(priceBin -> [bidQty, askQty])
 const partial = new Set(); // minutes the stream didn't cover end-to-end (connect/disconnect/restart)
+// Bigger candles, one map per TIERS[1..]: candleStart -> { lv: Map(priceBin -> [bid, ask]), miss }
+// where miss = minutes inside the candle that were missing or only partly recorded.
+const agg = TIERS.slice(1).map(() => new Map());
 const minuteOf = ms => ms - (ms % 60000);
 let lastId = 0;
 let lastTime = 0;
@@ -104,7 +120,7 @@ async function backfillMinute(t) {
 
 // Re-scanned every step so a fresh gap (reconnect, restart) jumps ahead of older ones.
 function newestGap() {
-  const oldest = minuteOf(Date.now() - RETENTION_MS) + 60000;
+  const oldest = minuteOf(Date.now() - TIERS[0].keep) + 60000;
   for (let t = minuteOf(Date.now()) - 120000; t >= oldest; t -= 60000) {
     if (!minutes.has(t) || partial.has(t)) return t;
   }
@@ -138,15 +154,57 @@ function serializeMinute(lv) {
   return out;
 }
 
-function prune() {
-  const cutoff = Date.now() - RETENTION_MS;
-  for (const t of minutes.keys()) if (t < cutoff) minutes.delete(t);
-  for (const t of partial) if (t < cutoff) partial.delete(t);
+// Merge candles that have outlived their window into the next size up. A bigger candle is built only once
+// its whole span is past the window, so every moment lives in exactly one size.
+function compact(now = Date.now()) {
+  for (let i = 0; i < TIERS.length - 1; i++) {
+    const src = TIERS[i], dst = TIERS[i + 1], into = agg[i];
+    const limit = now - src.keep;
+    const groups = new Map();
+    for (const t of i === 0 ? minutes.keys() : agg[i - 1].keys()) {
+      const P = floorTo(t, dst.ms);
+      if (P + dst.ms > limit) continue;
+      let g = groups.get(P);
+      if (!g) groups.set(P, (g = []));
+      g.push(t);
+    }
+    for (const [P, ts] of groups) {
+      let c = into.get(P);
+      const fresh = !c;
+      if (!c) into.set(P, (c = { lv: new Map(), miss: 0 }));
+      let covered = 0, miss = 0;
+      for (const t of ts) {
+        let lv;
+        if (i === 0) {
+          lv = minutes.get(t); minutes.delete(t);
+          if (partial.delete(t)) miss++;
+        } else {
+          const ch = agg[i - 1].get(t); agg[i - 1].delete(t);
+          lv = ch.lv; miss += ch.miss;
+        }
+        covered += src.ms / MIN;
+        for (const [p, cell] of lv) {
+          const k = Math.floor(p / dst.bin) * dst.bin;
+          const e = c.lv.get(k);
+          if (e) { e[0] += cell[0]; e[1] += cell[1]; } else c.lv.set(k, [cell[0], cell[1]]);
+        }
+      }
+      // Minutes no smaller candle covered count as missing.
+      c.miss = fresh ? dst.ms / MIN - covered + miss : Math.max(0, c.miss - covered) + miss;
+    }
+  }
+  const last = agg[agg.length - 1], keep = TIERS[TIERS.length - 1];
+  for (const t of last.keys()) if (t + keep.ms <= now - keep.keep) last.delete(t);
+  for (const t of partial) if (!minutes.has(t) && t < now - TIERS[0].keep) partial.delete(t);
 }
 
 function saveSnapshot() {
   try {
-    const data = JSON.stringify({ lastId, lastTime, partial: [...partial], minutes: [...minutes].map(([t, lv]) => [t, serializeMinute(lv)]) });
+    const data = JSON.stringify({
+      lastId, lastTime, partial: [...partial],
+      minutes: [...minutes].map(([t, lv]) => [t, serializeMinute(lv)]),
+      tiers: agg.map((m, i) => [TIERS[i + 1].ms, [...m].map(([t, c]) => [t, c.miss, serializeMinute(c.lv)])]),
+    });
     fs.mkdirSync(path.dirname(SNAPSHOT_FILE), { recursive: true });
     fs.writeFileSync(SNAPSHOT_FILE + '.tmp', data);
     fs.renameSync(SNAPSHOT_FILE + '.tmp', SNAPSHOT_FILE);
@@ -158,22 +216,25 @@ function saveSnapshot() {
 function loadSnapshot() {
   try {
     const snap = JSON.parse(fs.readFileSync(SNAPSHOT_FILE, 'utf8'));
-    const cutoff = Date.now() - RETENTION_MS;
-    for (const [t, rows] of snap.minutes || []) {
-      if (t < cutoff) continue;
-      minutes.set(t, new Map(rows.map(([p, b, a]) => [p, [b, a]])));
+    // Older minutes (snapshots from before the tiers kept 48 h of them) are merged by compact(), not dropped.
+    for (const [t, rows] of snap.minutes || []) minutes.set(t, new Map(rows.map(([p, b, a]) => [p, [b, a]])));
+    for (const t of snap.partial || []) partial.add(t);
+    for (const [ms, list] of snap.tiers || []) {
+      const i = TIERS.findIndex(x => x.ms === ms) - 1;
+      if (i < 0) continue;
+      for (const [t, miss, rows] of list) agg[i].set(t, { miss, lv: new Map(rows.map(([p, b, a]) => [p, [b, a]])) });
     }
-    for (const t of snap.partial || []) if (t >= cutoff) partial.add(t);
     // The snapshot was taken mid-minute, so its final minute is incomplete.
     if (snap.lastTime) partial.add(minuteOf(snap.lastTime));
     lastId = snap.lastId || 0;
     lastTime = snap.lastTime || 0;
-    console.log(`[orderflow] restored ${minutes.size} minutes of footprint history`);
+    console.log(`[orderflow] restored ${minutes.size} minutes + ${agg.reduce((n, m) => n + m.size, 0)} merged candles of footprint history`);
   } catch { /* no snapshot yet */ }
 }
 
 export function startOrderflow() {
   loadSnapshot();
+  compact();
   connect();
   setInterval(() => {
     // Binance occasionally leaves a socket open but silent; force a reconnect.
@@ -181,7 +242,7 @@ export function startOrderflow() {
   }, 15000);
   setTimeout(backfill, 5000);
   setInterval(backfill, 60000);
-  setInterval(prune, 10 * 60e3);
+  setInterval(compact, 5 * 60e3);
   setInterval(saveSnapshot, 5 * 60e3);
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, () => { saveSnapshot(); process.exit(0); });
@@ -190,7 +251,7 @@ export function startOrderflow() {
 
 // OKX taker buy/sell volume (USD) for the multi-venue CVD. OKX doesn't send CORS headers on this
 // endpoint, so the browser reads it through here. Cached briefly; rows are [ts, sellUsd, buyUsd].
-const OKX_PERIODS = { '5m': 4, '15m': 4, '1H': 1 }; // pages of 100 the feed will serve per period
+const OKX_PERIODS = { '5m': 4, '15m': 4, '30m': 4, '1H': 1, '2H': 4, '4H': 4 }; // pages of 100 the feed will serve per period
 const okxCache = new Map();
 async function okxTaker(period, recent) {
   const key = period + (recent ? ':r' : '');
@@ -214,7 +275,7 @@ export function registerOrderflowRoutes(router) {
   router.get('/api/orderflow/okx-taker', async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const period = u.searchParams.get('period');
-    if (!OKX_PERIODS[period]) return res.json(400, { error: 'period must be 5m, 15m or 1H' });
+    if (!OKX_PERIODS[period]) return res.json(400, { error: 'period must be one of ' + Object.keys(OKX_PERIODS).join(', ') });
     try { res.json(200, { rows: await okxTaker(period, u.searchParams.get('recent') === '1') }); }
     catch (e) { res.json(502, { error: 'OKX unavailable: ' + e.message }); }
   });
@@ -227,10 +288,20 @@ export function registerOrderflowRoutes(router) {
       if (t >= since) out.push([t, serializeMinute(lv)]);
     }
     out.sort((a, b) => a[0] - b[0]);
+    // Merged candles: [start, size ms, price row $, missing minutes, rows]
+    const buckets = [];
+    agg.forEach((m, i) => {
+      const { ms, bin } = TIERS[i + 1];
+      for (const [t, c] of m) {
+        if (!start || t < start) start = t;
+        if (t + ms > since) buckets.push([t, ms, bin, c.miss, serializeMinute(c.lv)]);
+      }
+    });
+    buckets.sort((a, b) => a[0] - b[0]);
     const body = JSON.stringify({
       symbol: 'BTCUSDT', baseBin: BASE_BIN, start, lastId, lastTime,
       partial: [...partial].filter(t => t >= since),
-      live: !!ws && ws.readyState === 1, minutes: out,
+      live: !!ws && ws.readyState === 1, minutes: out, buckets,
     });
     const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     res.writeHead(200, {
