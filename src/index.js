@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config, configSummary } from './config.js';
-import { registerAuthRoutes } from './auth.js';
+import { registerAuthRoutes, rateLimit } from './auth.js';
 import { registerBillingRoutes } from './stripe.js';
 import { registerMarketRoutes } from './markets.js';
 import { registerDerivativeRoutes } from './derivatives.js';
@@ -90,11 +90,27 @@ function serveStatic(req, res) {
 }
 
 // ---------- security headers ----------
+// Content Security Policy, report-only for now: browsers report what they would block, but block nothing.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://s3.tradingview.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: https:",
+  "connect-src 'self' https://fapi.binance.com https://dapi.binance.com https://api.binance.com https://data-api.binance.vision wss://fstream.binance.com https://api.alternative.me",
+  "frame-src https://www.youtube.com https://*.tradingview.com https://*.tradingview-widget.com",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+  "report-uri /api/csp-report",
+].join('; ');
 function securityHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  res.setHeader('Content-Security-Policy-Report-Only', CSP);
   if (config.isProd) res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
 }
 
@@ -121,6 +137,17 @@ router.get('/api/ready', (req, res) => {
     console.error('[ready] db check failed:', e.message);
     res.json(503, { ok: false, db: 'down' });
   }
+});
+// Browsers POST CSP violations here; we log them to tune the policy before enforcing it.
+router.post('/api/csp-report', (req, res) => {
+  if (!rateLimit(`csp:${req.ip}`, 30, 60 * 1000)) return res.json(429, { error: 'too many reports' });
+  try {
+    const r = JSON.parse(req.rawBody || '{}')['csp-report'] || {};
+    const clean = v => String(v || '-').replace(/\s+/g, ' ').slice(0, 200);
+    console.warn(`[csp] ${clean(r['effective-directive'] || r['violated-directive'])} blocked ${clean(r['blocked-uri'])} on ${clean(r['document-uri'])}`);
+  } catch { /* not a CSP report */ }
+  res.writeHead(204);
+  res.end();
 });
 
 // ---------- request dispatch ----------
