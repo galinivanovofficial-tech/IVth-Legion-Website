@@ -16,7 +16,7 @@ import { startJobs } from './jobs.js';
 import { db } from './db.js';
 import { registerDataFileRoutes } from './data-refresh.js';
 import { registerAccessRoutes } from './access.js';
-import { registerHeartbeatRoutes } from './heartbeat.js';
+import { registerHeartbeatRoutes, startOfflineDetector } from './heartbeat.js';
 
 // ---------- tiny router ----------
 const routes = [];
@@ -190,4 +190,5 @@ server.listen(config.port, () => {
   startOrderflow();
   initEducation();
   startMacro();
+  startOfflineDetector();
 });
