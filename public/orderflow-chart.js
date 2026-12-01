@@ -6,19 +6,25 @@ window.LegionOrderflow = (function () {
 
   const FAPI = 'https://fapi.binance.com';
   const WS_URL = 'wss://fstream.binance.com/market/stream?streams=' +
-    ['btcusdt@aggTrade', 'btcusdt@kline_1m', 'btcusdt@kline_5m', 'btcusdt@kline_15m', 'btcusdt@kline_1h', 'btcusdt@kline_4h', 'btcusdt@kline_1d'].join('/');
+    ['btcusdt@aggTrade', ...['1m', '5m', '15m', '30m', '1h', '2h', '4h', '12h', '1d', '1w'].map(i => 'btcusdt@kline_' + i)].join('/');
   const TFS = [
-    { label: '1m',  api: '1m',  ms: 60e3,   limit: 1000, oi: '5m',  bars: 40 },
-    { label: '5m',  api: '5m',  ms: 300e3,  limit: 1000, oi: '5m',  bars: 36 },
-    { label: '15m', api: '15m', ms: 900e3,  limit: 1000, oi: '15m', bars: 36 },
-    { label: '1H',  api: '1h',  ms: 3600e3, limit: 1000, oi: '1h',  bars: 36 },
+    { label: '1m',  api: '1m',  ms: 60e3,     limit: 1500, oi: '5m',  bars: 40 },
+    { label: '5m',  api: '5m',  ms: 300e3,    limit: 1000, oi: '5m',  bars: 36 },
+    { label: '15m', api: '15m', ms: 900e3,    limit: 1000, oi: '15m', bars: 36 },
+    { label: '30m', api: '30m', ms: 1800e3,   limit: 1000, oi: '30m', bars: 36 },
+    { label: '1H',  api: '1h',  ms: 3600e3,   limit: 1000, oi: '1h',  bars: 36 },
+    { label: '2H',  api: '2h',  ms: 7200e3,   limit: 1000, oi: '2h',  bars: 36 },
+    { label: '4H',  api: '4h',  ms: 14400e3,  limit: 1000, oi: '4h',  bars: 36 },
+    { label: '12H', api: '12h', ms: 43200e3,  limit: 1000, oi: '12h', bars: 36 },
+    { label: '1D',  api: '1d',  ms: 864e5,    limit: 1000, oi: '1d',  bars: 36 },
+    { label: '1W',  api: '1w',  ms: 6048e5,   limit: 1000, oi: '1d',  bars: 36 },
   ];
-  // Potential divergences are also tracked on 4H and 1D, which aren't chart timeframes.
-  const PDIV_TFS = [...TFS, { label: '4H', api: '4h', ms: 4 * 3600e3 }, { label: '1D', api: '1d', ms: 864e5 }];
+  // Potential divergences are tracked on the chart timeframe and every bigger one.
+  const PDIV_TFS = TFS;
   const BASE_BIN = 5;
   const BINS = [5, 10, 20, 25, 40, 50, 100, 200, 250, 500, 1000];
   const IMB_RATIO = 3;
-  const TIME_STEPS = [1, 5, 15, 30, 60, 120, 240, 360, 720, 1440, 2880, 10080].map(m => m * 60000);
+  const TIME_STEPS = [1, 5, 15, 30, 60, 120, 240, 360, 720, 1440, 2880, 4320, 10080, 20160, 40320, 120960, 241920, 524160].map(m => m * 60000);
   const C = {
     bg: '#10141f', axis: '#141926', grid: 'rgba(60,68,90,0.28)', border: '#232a3a',
     text: '#7d8497', textHi: '#c9cedb', white: '#eef0f5',
@@ -37,7 +43,8 @@ window.LegionOrderflow = (function () {
   ];
   const VIDS = VENUES.map(v => v.id);
   const AGG = { id: 'agg', label: 'Aggregate (all venues)', short: 'AGG', color: '#e879f9' };
-  const OKX_PERIOD = { '5m': '5m', '15m': '15m', '1h': '1H' }; // OKX publishes taker volume from 5m up
+  // OKX publishes taker volume from 5m up; its 12H/1D/1W candles start at UTC+8, so they can't line up with Binance's.
+  const OKX_PERIOD = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H' };
   const venueData = { bnc: new Map(), bns: new Map(), okx: new Map() };
   const venueState = { bnp: 'ok', bnc: 'loading', bns: 'loading', okx: 'loading' };
   let covStart = {};                 // first candle index with data, per venue
@@ -55,6 +62,8 @@ window.LegionOrderflow = (function () {
   let fpGen = 0;
   let fpStart = Infinity;            // earliest recorded minute (status display)
   const partialMin = new Set();      // minutes without end-to-end trade coverage
+  // Older history arrives merged into bigger candles: size ms -> Map(start -> { lv, bin, miss }), largest size first.
+  const fpBk = new Map();
   let lastAggId = 0;
   let lastTradeT = 0;
   let recent = [];                   // last few minutes of raw trades, for merging server history
@@ -119,7 +128,7 @@ window.LegionOrderflow = (function () {
 
   // The server backfills missed minutes in the background; re-pull history for any candle still incomplete.
   function firstIncompleteBar() {
-    const ms = TFS[tfIdx].ms, cutoff = Date.now() - 47 * 3600e3, recentMin = Date.now() - (Date.now() % 60000) - 60000;
+    const ms = TFS[tfIdx].ms, cutoff = Date.now() - 23 * 3600e3, recentMin = Date.now() - (Date.now() % 60000) - 60000;
     let first = null;
     for (let i = bars.length - 1; i >= 0 && bars[i].t >= cutoff; i--) {
       for (let m = bars[i].t; m < bars[i].t + ms && m < recentMin; m += 60000) {
@@ -235,7 +244,18 @@ window.LegionOrderflow = (function () {
   }
 
   function mergeServer(snap) {
-    if (!snap || !snap.minutes || !snap.minutes.length) return;
+    if (!snap) return;
+    for (const [t, ms, bin, miss, rows] of snap.buckets || []) {
+      if (!fpBk.has(ms)) {
+        fpBk.set(ms, new Map());
+        const sorted = [...fpBk].sort((a, b) => b[0] - a[0]);
+        fpBk.clear(); for (const [k, v] of sorted) fpBk.set(k, v);
+      }
+      fpBk.get(ms).set(t, { bin, miss, lv: new Map(rows.map(r => [r[0], [r[1], r[2]]])) });
+      fpStart = Math.min(fpStart, t);
+    }
+    if (snap.buckets && snap.buckets.length) fpGen++;
+    if (!snap.minutes || !snap.minutes.length) return;
     const mins = snap.minutes;
     const first = mins[0][0], lastMin = mins[mins.length - 1][0];
     for (const t of [...fpMin.keys()]) if (t >= first && t <= lastMin) fpMin.delete(t);
@@ -405,27 +425,51 @@ window.LegionOrderflow = (function () {
   }
 
   // ── Footprint ────────────────────────────────────────────────────
-  function footprint(i, bin) {
+  // A candle's footprint is built from whatever sizes cover it: merged candles that fit inside it, plus live
+  // minutes. Merged candles have coarser price rows, so the row size is rounded up to one they all divide.
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  function footprint(i, want) {
     const b = bars[i];
     const ms = TFS[tfIdx].ms;
     const live = i >= bars.length - 2;
-    if (!live && b._fp && b._fp.bin === bin && b._fp.gen === fpGen) return b._fp.data;
-    const lv = new Map();
+    if (!live && b._fp && b._fp.want === want && b._fp.gen === fpGen) return b._fp.data;
     const end = Math.min(b.t + ms, Date.now());
     const nowMin = Date.now() - (Date.now() % 60000);
-    let complete = true;
-    for (let m = b.t; m < end; m += 60000) {
-      const mm = fpMin.get(m);
-      if ((!mm && m < nowMin) || partialMin.has(m)) { complete = false; break; }
-      if (!mm) continue;
-      for (const [p, c] of mm) {
-        const k = Math.floor(p / bin) * bin;
-        const e = lv.get(k);
-        if (e) { e[0] += c[0]; e[1] += c[1]; } else lv.set(k, [c[0], c[1]]);
+    // Tolerate up to 1% missing minutes (a 4H candle may lose 2), never on candles of an hour or less.
+    const allow = Math.floor(ms / 60000 / 100);
+    const parts = [];
+    let miss = 0, rowBin = BASE_BIN;
+    if (end <= fpStart) miss = allow + 1;
+    for (let c = b.t; c < end && miss <= allow;) {
+      let hit = null, hitMs = 0;
+      for (const [bms, map] of fpBk) {
+        if (bms > ms) continue;
+        const x = map.get(c);
+        if (x) { hit = x; hitMs = bms; break; }
       }
+      if (hit) {
+        parts.push(hit.lv); miss += hit.miss; rowBin = rowBin * hit.bin / gcd(rowBin, hit.bin); c += hitMs;
+        continue;
+      }
+      const mm = fpMin.get(c);
+      if (mm) { parts.push(mm); if (partialMin.has(c)) miss++; }
+      else if (c < nowMin) miss++;
+      c += 60000;
     }
-    const data = complete && lv.size ? buildRows(lv, bin) : null;
-    b._fp = { bin, gen: fpGen, data };
+    let data = null;
+    if (miss <= allow && parts.length) {
+      const bin = BINS.find(x => x >= want && x % rowBin === 0) || Math.ceil(want / rowBin) * rowBin;
+      const lv = new Map();
+      for (const part of parts) {
+        for (const [p, cell] of part) {
+          const k = Math.floor(p / bin) * bin;
+          const e = lv.get(k);
+          if (e) { e[0] += cell[0]; e[1] += cell[1]; } else lv.set(k, [cell[0], cell[1]]);
+        }
+      }
+      if (lv.size) data = buildRows(lv, bin);
+    }
+    b._fp = { want, gen: fpGen, data };
     return data;
   }
 
@@ -846,6 +890,13 @@ window.LegionOrderflow = (function () {
     return TIME_STEPS.find(s => s >= tf.ms && (s / tf.ms) * geo.barW >= 72) || TIME_STEPS[TIME_STEPS.length - 1];
   }
   const tzShift = () => -new Date().getTimezoneOffset() * 60000;
+  // Up to 1H candles, ticks sit on round local clock times. From 2H up, candle starts are UTC (and weeks start on
+  // Monday), which local round times would miss, so ticks go every Nth candle instead.
+  function isTick(i, ts) {
+    const ms = TFS[tfIdx].ms, t = barTime(i);
+    if (ms <= 3600e3) return (t + tzShift()) % ts === 0;
+    return Math.floor(t / ms) % Math.round(ts / ms) === 0;
+  }
 
   function drawGrid() {
     const g = geo;
@@ -855,9 +906,9 @@ window.LegionOrderflow = (function () {
       const y = Math.round(PY(p)) + 0.5;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(g.plotW, y); ctx.stroke();
     }
-    const ts = timeStep(), sh = tzShift();
+    const ts = timeStep();
     for (let i = g.startIdx; i <= g.vEnd + 3; i++) {
-      if ((barTime(i) + sh) % ts !== 0) continue;
+      if (!isTick(i, ts)) continue;
       const x = Math.round(X(i)) + 0.5;
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, g.timeTop); ctx.stroke();
     }
@@ -1077,7 +1128,7 @@ window.LegionOrderflow = (function () {
       if (ib == null) return;
       const ia = extremeIndex(d.aT, tf.ms, d.side);
       const top = d.side === 'bear', color = top ? C.bear : C.bull;
-      const off = 16 + PDIV_TFS.indexOf(tf) * 14;
+      const off = 16 + (PDIV_TFS.indexOf(tf) - tfIdx) * 14;
       const xa = ia == null ? Math.min(0, X(0)) : X(ia), xb = X(ib);
       const ya = PY(d.aP) + (top ? -off : off), yb = PY(d.bP) + (top ? -off : off);
       ctx.save();
@@ -1365,17 +1416,20 @@ window.LegionOrderflow = (function () {
     const g = geo, top = g.timeTop;
     ctx.fillStyle = C.axis; ctx.fillRect(0, top, g.plotW, g.timeH);
     ctx.strokeStyle = C.border; ctx.beginPath(); ctx.moveTo(0, top + 0.5); ctx.lineTo(W, top + 0.5); ctx.stroke();
-    const ts = timeStep(), sh = tzShift();
+    const ts = timeStep(), sh = tzShift(), tfMs = TFS[tfIdx].ms;
     ctx.textAlign = 'center';
     for (let i = g.startIdx; i <= g.vEnd + 3; i++) {
+      if (!isTick(i, ts)) continue;
       const lt = barTime(i) + sh;
-      if (lt % ts !== 0) continue;
       const d = new Date(barTime(i));
-      const midnight = lt % 86400000 === 0;
+      // From 2H up, ticks rarely land on local midnight: date the first tick of each local day instead.
+      const midnight = tfMs <= 3600e3 ? lt % 86400000 === 0 : ts >= 864e5 || lt % 86400000 < ts;
       const hour = lt % 3600000 === 0;
+      const label = ts >= 120960 * 60000 ? d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+        : midnight ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : hhmm(d);
       ctx.font = (midnight || (hour && ts < 3600000) ? '600 ' : '') + '11px Inter, sans-serif';
       ctx.fillStyle = midnight || hour ? C.textHi : C.text;
-      ctx.fillText(midnight ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : hhmm(d), X(i), top + 16);
+      ctx.fillText(label, X(i), top + 16);
     }
   }
 
@@ -1393,7 +1447,8 @@ window.LegionOrderflow = (function () {
       ['OI', oiChg == null ? '—' : fmtSignedUsd(oiChg), oiChg == null ? C.text : oiChg >= 0 ? C.bull : C.bear],
     ];
     if (toggles.cvd && b.vc) segs.push(['CVD agg', fmtSignedUsd(b.vc.agg), C.textHi]);
-    if (toggles.fp && footprint(i, geo.bin)) segs.push(['Row', '$' + geo.bin, C.text]);
+    const fpRow = toggles.fp && footprint(i, geo.bin);
+    if (fpRow) segs.push(['Row', '$' + fpRow.bin, C.text]);
     if (geo.textHidden) segs.push(['', 'zoom in for numbers', C.text]);
     ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'left';
     let w = 20;

@@ -1,3 +1,4 @@
+import { readFile, writeFile } from 'node:fs/promises';
 // Market data proxies (zero dependency): Fear & Greed, earnings calendar, economic calendar.
 // All endpoints are public + cached in memory so external APIs are hit rarely.
 
@@ -481,6 +482,53 @@ async function getEthDaily() {
   });
 }
 
+// ---------- BTC halving progress: daily [date, high, low, close] since 2012 + live block height ----------
+// Halving dates are fixed history; the next one is estimated from the live height and the recent block time.
+const HALVINGS = [
+  { n: 1, height: 210000, date: '2012-11-28' },
+  { n: 2, height: 420000, date: '2016-07-09' },
+  { n: 3, height: 630000, date: '2020-05-11' },
+  { n: 4, height: 840000, date: '2024-04-20' },
+];
+async function getBtcOhlcSince2012() {
+  return cached('btc:ohlc2012', 6 * 3600, async () => {
+    const out = [];
+    let start = Math.floor(Date.UTC(2012, 0, 1) / 1000);
+    const end = Math.floor(Date.now() / 1000);
+    while (start < end) {
+      const d = await fetchJSON(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=86400&limit=1000&start=${start}`);
+      const bars = d?.data?.ohlc || [];
+      if (!bars.length) break;
+      for (const b of bars) {
+        const ts = Number(b.timestamp), h = parseFloat(b.high), l = parseFloat(b.low), c = parseFloat(b.close);
+        if (ts && c > 0) out.push([new Date(ts * 1000).toISOString().slice(0, 10), h, l, c]);
+      }
+      start = Number(bars[bars.length - 1].timestamp) + 86400;
+      await new Promise(r => setTimeout(r, 250));
+    }
+    if (out.length < 5000) throw new Error('BTC history incomplete (' + out.length + ' days)');
+    const seen = new Set();
+    return out.filter(([d]) => !seen.has(d) && seen.add(d));
+  });
+}
+async function getChainTip() {
+  return cached('btc:tip', 600, async () => {
+    const [height, adj] = await Promise.all([
+      fetchJSON('https://mempool.space/api/blocks/tip/height'),
+      fetchJSON('https://mempool.space/api/v1/difficulty-adjustment'),
+    ]);
+    const h = Number(height), avg = Number(adj?.timeAvg) / 1000 || 600;   // seconds per block, recent average
+    if (!(h > 840000)) throw new Error('bad block height');
+    const next = (Math.floor(h / 210000) + 1) * 210000;
+    return { height: h, avgBlockSec: Math.round(avg), nextHalvingHeight: next,
+             nextHalvingEst: new Date(Date.now() + (next - h) * avg * 1000).toISOString().slice(0, 10), at: new Date().toISOString() };
+  });
+}
+async function getHalvingProgress() {
+  const [days, tip] = await Promise.all([getBtcOhlcSince2012(), getChainTip()]);
+  return { days, tip, halvings: HALVINGS };
+}
+
 // ---------- YouTube: latest uploads of the Galin IVNV channel (public RSS feed, no API key, 15 newest) ----------
 const YT_CHANNEL = { id: 'UCsnbRriY3NlDJiYylQOP6zw', handle: '@galin_ivnv', name: 'Galin IVNV' };
 async function getYouTube() {
@@ -501,7 +549,98 @@ async function getYouTube() {
   });
 }
 
+// ---------- US state recession map ----------
+// FRED (no key): state unemployment rate (xxUR), Philadelphia Fed state coincident index (xxPHCI),
+// national unemployment, real-time Sahm rule and the NBER recession flag. Monthly; classified client-side.
+const US_STATES = [['AL','Alabama'],['AK','Alaska'],['AZ','Arizona'],['AR','Arkansas'],['CA','California'],['CO','Colorado'],
+  ['CT','Connecticut'],['DE','Delaware'],['FL','Florida'],['GA','Georgia'],['HI','Hawaii'],['ID','Idaho'],['IL','Illinois'],
+  ['IN','Indiana'],['IA','Iowa'],['KS','Kansas'],['KY','Kentucky'],['LA','Louisiana'],['ME','Maine'],['MD','Maryland'],
+  ['MA','Massachusetts'],['MI','Michigan'],['MN','Minnesota'],['MS','Mississippi'],['MO','Missouri'],['MT','Montana'],
+  ['NE','Nebraska'],['NV','Nevada'],['NH','New Hampshire'],['NJ','New Jersey'],['NM','New Mexico'],['NY','New York'],
+  ['NC','North Carolina'],['ND','North Dakota'],['OH','Ohio'],['OK','Oklahoma'],['OR','Oregon'],['PA','Pennsylvania'],
+  ['RI','Rhode Island'],['SC','South Carolina'],['SD','South Dakota'],['TN','Tennessee'],['TX','Texas'],['UT','Utah'],
+  ['VT','Vermont'],['VA','Virginia'],['WA','Washington'],['WV','West Virginia'],['WI','Wisconsin'],['WY','Wyoming']];
+const REC_START = '1977-01';
+
+async function fetchFredCsv(ids) {
+  const res = await fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id=' + ids.join(','), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`FRED ${ids[0]}.. -> HTTP ${res.status}`);
+  const rows = (await res.text()).trim().split('\n').map(l => l.split(','));
+  const head = rows.shift().slice(1);
+  const out = {};
+  head.forEach(k => { out[k] = {}; });
+  for (const r of rows) {
+    const m = r[0].slice(0, 7);
+    if (m < REC_START) continue;
+    head.forEach((k, j) => { const v = parseFloat(r[j + 1]); if (Number.isFinite(v)) out[k][m] = v; });
+  }
+  return out;
+}
+
+async function fetchFredApi(id) {
+  const url = `https://api.stlouisfed.org/fred/series/observations?series_id=${id}&api_key=${encodeURIComponent(process.env.FRED_API_KEY)}&file_type=json&observation_start=${REC_START}-01`;
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`FRED API ${id} -> HTTP ${res.status}`);
+  const out = {};
+  for (const o of (await res.json()).observations || []) { const v = parseFloat(o.value); if (Number.isFinite(v)) out[o.date.slice(0, 7)] = v; }
+  return { [id]: out };
+}
+
+async function fetchStateRecessionLive() {
+  {
+    const ids = [...US_STATES.flatMap(([s]) => [s + 'UR', s + 'PHCI']), 'UNRATE', 'USPHCI', 'SAHMREALTIME', 'USREC'];
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 12) chunks.push(ids.slice(i, i + 12)); // fredgraph returns at most 12 series
+    let parts;
+    if (process.env.FRED_API_KEY) { // official API: reliable from cloud servers (the CSV endpoint can stall there)
+      parts = [];
+      for (let i = 0; i < ids.length; i += 5) parts.push(...await Promise.all(ids.slice(i, i + 5).map(fetchFredApi)));
+    } else parts = await Promise.all(chunks.map(fetchFredCsv));
+    const S = Object.assign({}, ...parts);
+    const last = Object.keys(S.UNRATE).sort().pop();
+    const months = [];
+    for (let y = +REC_START.slice(0, 4), mo = 1; ; mo++) {
+      if (mo > 12) { mo = 1; y++; }
+      const m = `${y}-${String(mo).padStart(2, '0')}`;
+      if (m > last) break;
+      months.push(m);
+    }
+    const col = (k, dp) => months.map(m => (S[k]?.[m] == null ? null : +S[k][m].toFixed(dp)));
+    const states = {};
+    for (const [s, name] of US_STATES) {
+      if (!Object.keys(S[s + 'PHCI'] || {}).length) throw new Error('missing ' + s);
+      states[s] = { name, ur: col(s + 'UR', 1), ci: col(s + 'PHCI', 2) };
+    }
+    return { months, states, us: { ur: col('UNRATE', 1), ci: col('USPHCI', 2), sahm: col('SAHMREALTIME', 2), usrec: col('USREC', 0) }, updated: new Date().toISOString() };
+  }
+}
+
+// FRED can stall from cloud servers, so the map is served from a bundled snapshot (src/state-recession-seed.json,
+// refresh with: node src/markets.js --recession-seed) and swapped for live data in the background when FRED answers.
+const REC_SEED = new URL('./state-recession-seed.json', import.meta.url);
+const rec = { data: null, liveAt: 0, tryAt: 0, busy: false };
+function refreshStateRecession() {
+  if (rec.busy || Date.now() - rec.tryAt < 3600e3) return;
+  rec.busy = true; rec.tryAt = Date.now();
+  fetchStateRecessionLive()
+    .then(d => { rec.data = d; rec.liveAt = Date.now(); })
+    .catch(e => console.error('[markets] state-recession live:', e.message))
+    .finally(() => { rec.busy = false; });
+}
+async function getStateRecession() {
+  if (!rec.data) {
+    try { rec.data = JSON.parse(await readFile(REC_SEED, 'utf8')); } catch (e) { console.error('[markets] state-recession seed:', e.message); }
+  }
+  if (Date.now() - rec.liveAt > 6 * 3600e3) refreshStateRecession();
+  if (!rec.data) throw new Error('no data yet');
+  return rec.data;
+}
+
 export function registerMarketRoutes(router) {
+  router.get('/api/markets/state-recession', async (req, res) => {
+    try { res.json(200, await getStateRecession()); }
+    catch (e) { console.error('[markets] state-recession:', e.message); res.json(502, { error: 'State recession data unavailable' }); }
+  });
   router.get('/api/markets/youtube', async (req, res) => {
     try { res.json(200, await getYouTube()); }
     catch (e) { console.error('[markets] youtube:', e.message); res.json(502, { error: 'Videos are unavailable right now.' }); }
@@ -509,6 +648,10 @@ export function registerMarketRoutes(router) {
   router.get('/api/markets/btc-daily', async (req, res) => {
     try { res.json(200, { days: await getBtcDaily() }); }
     catch (e) { console.error('[markets] btc-daily:', e.message); res.json(502, { error: 'BTC history unavailable' }); }
+  });
+  router.get('/api/markets/btc-halving', async (req, res) => {
+    try { res.json(200, await getHalvingProgress()); }
+    catch (e) { console.error('[markets] btc-halving:', e.message); res.json(502, { error: 'BTC halving data unavailable' }); }
   });
   router.get('/api/markets/eth-daily', async (req, res) => {
     try { res.json(200, { days: await getEthDaily() }); }
@@ -579,4 +722,9 @@ export function registerMarketRoutes(router) {
     }));
     res.json(200, { assets: list });
   });
+}
+
+// node src/markets.js --recession-seed  -> rewrite the bundled state recession snapshot from FRED
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()) && process.argv.includes('--recession-seed')) {
+  fetchStateRecessionLive().then(d => writeFile(REC_SEED, JSON.stringify(d))).then(() => console.log('state-recession seed written')).catch(e => { console.error(e); process.exit(1); });
 }

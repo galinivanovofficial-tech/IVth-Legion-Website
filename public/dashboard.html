@@ -10,7 +10,7 @@
   <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
   <script src="chart-zoom.js?v=1"></script>
   <script src="btc-chart.js?v=6"></script>
-  <script src="orderflow-chart.js?v=30"></script>
+  <script src="orderflow-chart.js?v=32"></script>
   <script src="education.js?v=7"></script>
   <script src="trade-tracker.js?v=5"></script>
   <script src="macro-hub.js?v=10"></script>
@@ -2293,7 +2293,9 @@ div.ipo-note p{margin:0 0 8px}
         <button class="chart-tab" onclick="switchChartTab('mvrvz', this)">MVRV Z-Score</button>
         <button class="chart-tab" onclick="switchChartTab('ethreg', this)">ETH Regression Bands</button>
         <button class="chart-tab" onclick="switchChartTab('ethcyc', this)">ETH Cycle Bands</button>
+        <button class="chart-tab" onclick="switchChartTab('halving', this)">Halving Progress</button>
         <button class="chart-tab" onclick="switchChartTab('miningCost', this)">Mining Cost</button>
+        <button class="chart-tab" onclick="switchChartTab('recession', this)">US Recession Map</button>
       </div>
 
       <!-- ── Bitcoin Terminal Price ── -->
@@ -2333,6 +2335,37 @@ div.ipo-note p{margin:0 0 8px}
             Drag to zoom, double-click to reset. A model of past behaviour, not a forecast.
           </p>
           <div id="ethreg-explain" class="mvz-explain"></div>
+        </div>
+      </div>
+      <div class="chart-sub" id="chartSub-recession" style="display:none;">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">🇺🇸 US Recession Map</span>
+            <span class="panel-badge">Monthly</span>
+          </div>
+          <div id="recession-root"></div>
+          <div class="rmap-gloss">
+            <div><h4>📉 Unemployment rate</h4>The share of people who want a job and are looking for one but don't have one. It is the clearest sign of a weakening economy: companies stop hiring, then start cutting. Shown every month for each state and for the US (Bureau of Labor Statistics).</div>
+            <div><h4>🚨 Sahm gap / Sahm rule</h4>A recession alarm built by economist Claudia Sahm. Take the <b>3-month average</b> unemployment rate and compare it with its <b>lowest 3-month average over the past 12 months</b>. If it has risen by <b>0.5 points or more</b>, the rule "fires". It has fired early in every US recession since 1970 (with a few false alarms, such as 2024). The US number is the Fed's official real-time Sahm rule; for each state we compute the same gap.</div>
+            <div><h4>🏭 Coincident index</h4>A monthly index from the Philadelphia Fed that sums up the economy <b>right now</b> in one number, for each state and the US. It combines four things: <b>jobs</b> (payroll employment), <b>hours worked</b> in manufacturing, the <b>unemployment rate</b> and <b>wages</b> adjusted for inflation. We look at its change over 3 months: <b>below 0% means the economy is shrinking</b>.</div>
+            <div><h4>🗺️ How states are rated</h4><b style="color:#d9452b">In recession</b>: Sahm gap ≥ 0.5 <b>and</b> the coincident index falling, or the index down 1%+ in 3 months.<br><b style="color:#f0a030">On the verge</b>: only one of the two signals fired, or the Sahm gap ≥ 0.3 with growth under 0.5%.<br><b style="color:#7fb2ee">Not in recession</b>: neither signal. This separates a local slump (an oil state in a price crash) from a national recession.</div>
+            <div><h4>🇺🇸 How the US is rated</h4><b style="color:#d9452b">In recession</b>: inside an NBER-dated recession, or the national Sahm rule fired with 15+ states in recession, or 25+ states in recession.<br><b style="color:#f0a030">On the verge</b>: national Sahm rule ≥ 0.3, or 8+ states in recession, or half the states in recession or on the verge. The <b>NBER</b> (National Bureau of Economic Research) is the official judge of US recessions; it dates them months later, shown grey on the timeline.</div>
+            <div><h4>🕰️ Using it</h4>Click the status bar for the <b>US overview</b>, or a state for its detail. Go back in time by dragging the timeline, with ◀ ▶ (or the arrow keys), Play, or the year buttons. Data: FRED (St. Louis Fed). State numbers come out monthly, about 6–8 weeks after the month ends.</div>
+          </div>
+        </div>
+      </div>
+      <div class="chart-sub" id="chartSub-halving" style="display:none;">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">⛏️ BTC Halving Progress</span>
+            <span class="panel-badge">Live</span>
+          </div>
+          <div id="halving-root" class="ipo-root"></div>
+          <p class="chart-note" style="margin:4px 16px 16px;">
+            <strong style="color:var(--text);">What it shows:</strong> how far Bitcoin is through the current 4-year halving epoch (from the live block height), and where every past cycle was at the same point. Each orange band covers that same share of its epoch, measured from its halving.<br>
+            <strong style="color:var(--text);">How to read it:</strong> white dots are days that set a new all-time high; nearly all of them printed inside a band, early in the epoch. The table compares today with each past cycle at the same point. Drag to zoom, double-click to reset. A model of past cycles, not a forecast.
+          </p>
+          <div id="halving-explain" class="mvz-explain"></div>
         </div>
       </div>
 
@@ -3126,6 +3159,8 @@ div.ipo-note p{margin:0 0 8px}
 <script src="terminal-chart.js?v=2"></script>
 <script src="mvrvz-chart.js?v=4"></script>
 <script src="eth-regression-chart.js?v=3"></script>
+<script src="halving-chart.js?v=1"></script>
+<script src="recession-map.js?v=5"></script>
 <script src="mining-cost.js?v=20261112"></script>
 <script src="mining-cost-chart.js?v=5"></script>
 <script src="youtube.js?v=7"></script>
@@ -3325,8 +3360,10 @@ div.ipo-note p{margin:0 0 8px}
     if (tab === 'shutdown' && window.LegionShutdown) window.LegionShutdown.draw();
     if (tab === 'terminal' && window.LegionTerminal) window.LegionTerminal.draw();
     if (tab === 'mvrvz' && window.LegionMVRVZ) window.LegionMVRVZ.draw();
+    if (tab === 'halving' && window.LegionHalving) window.LegionHalving.draw();
     if ((tab === 'ethreg' || tab === 'ethcyc') && window.LegionETHReg) window.LegionETHReg.draw(tab === 'ethcyc' ? 'cyc' : 'ext');
     if (tab === 'miningCost' && window.LegionMiningCost) window.LegionMiningCost.draw();
+    if (tab === 'recession' && window.LegionRecession) window.LegionRecession.draw();
   };
 
   /* ── SUPPLY IN PROFIT / LOSS ── */
