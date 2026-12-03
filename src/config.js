@@ -61,6 +61,9 @@ export const config = {
     // Public @handle or t.me link shown as a fallback if invites can't be generated
     groupLink: env.TELEGRAM_GROUP_LINK || '',
     inviteHours: parseInt(env.TELEGRAM_INVITE_HOURS || '48', 10),
+    // Your own Telegram id: Revolut payments arrive here with Approve/Reject buttons (LEG-118)
+    adminId: env.TELEGRAM_ADMIN_ID || '',
+    revolutLink: env.REVOLUT_LINK || 'https://revolut.me/galinjzsi',
     get enabled() { return Boolean(this.botToken && this.groupId); },
   },
 

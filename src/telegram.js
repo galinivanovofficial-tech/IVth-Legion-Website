@@ -3,10 +3,11 @@
 import { config } from './config.js';
 import { Users, Audit, now } from './db.js';
 import { hasRight } from './access.js';
+import { onPaymentMessage, onPaymentButton, paidJoin } from './revolut.js';
 
 const T = config.telegram;
 
-async function api(method, params = {}) {
+export async function api(method, params = {}) {
   if (!T.enabled) throw new Error('Telegram not configured');
   const res = await fetch(`https://api.telegram.org/bot${T.botToken}/${method}`, {
     method: 'POST',
@@ -81,7 +82,9 @@ async function onChatMember(upd) {
       const byHandle = Users.all().find(u => u.telegram_username && u.telegram_username.toLowerCase() === tgUser.username.toLowerCase());
       if (byHandle) user = byHandle;
     }
-    if (user && hasAccess(user)) {
+    if (!user && paidJoin(usedLink, tgUser.id)) {
+      console.log(`[telegram] Revolut member ${tgUser.id} joined the group`);
+    } else if (user && hasAccess(user)) {
       // The single-use link is spent: clear it so the dashboard makes a fresh one if they ever need to rejoin.
       Users.update(user.id, { telegram_user_id: String(tgUser.id), telegram_joined: 1, invite_link: '', invite_expires: 0 });
       Audit.log(user.id, 'telegram_joined');
@@ -114,11 +117,12 @@ export async function startPolling() {
   const loop = async () => {
     while (polling) {
       try {
-        const updates = await api('getUpdates', { offset, timeout: 50, allowed_updates: ['chat_member', 'message'] });
+        const updates = await api('getUpdates', { offset, timeout: 50, allowed_updates: ['chat_member', 'message', 'callback_query'] });
         for (const upd of updates) {
           offset = upd.update_id + 1;
           if (upd.chat_member) await onChatMember(upd.chat_member).catch(e => console.error('[telegram]', e.message));
-          // A /start DM lets us greet members; extend here if desired.
+          if (upd.message) await onPaymentMessage(upd.message).catch(e => console.error('[telegram] pay:', e.message));
+          if (upd.callback_query) await onPaymentButton(upd.callback_query).catch(e => console.error('[telegram] pay:', e.message));
         }
       } catch (e) {
         console.error('[telegram] poll error:', e.message);
