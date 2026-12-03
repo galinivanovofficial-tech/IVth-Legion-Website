@@ -84,6 +84,9 @@ async function onChatMember(upd) {
     }
     if (!user && paidJoin(usedLink, tgUser.id)) {
       console.log(`[telegram] Revolut member ${tgUser.id} joined the group`);
+    } else if (!user && T.adminId && String(upd.from?.id) === String(T.adminId)) {
+      // Added by hand by the admin: keep them.
+      console.log(`[telegram] ${tgUser.id} added by the admin`);
     } else if (user && hasAccess(user)) {
       // The single-use link is spent: clear it so the dashboard makes a fresh one if they ever need to rejoin.
       Users.update(user.id, { telegram_user_id: String(tgUser.id), telegram_joined: 1, invite_link: '', invite_expires: 0 });
