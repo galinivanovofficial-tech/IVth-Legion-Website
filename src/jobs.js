@@ -3,7 +3,7 @@ import { config } from './config.js';
 import { Users } from './db.js';
 import { hasRight } from './access.js';
 import { removeMember } from './telegram.js';
-import { refreshData } from './data-refresh.js';
+import { refreshCharts } from './data-refresh.js';
 
 // Remove from the Telegram group everyone whose telegram right has ended (code expired, Stripe lapsed past grace).
 export async function syncAccess() {
@@ -21,8 +21,8 @@ export function startJobs() {
   setInterval(() => syncAccess().catch(() => {}), 60 * 60 * 1000).unref();
   console.log('[jobs] access-sync scheduled (hourly)');
 
-  // Chart data refresh: on boot, then every 12 hours.
-  setTimeout(() => refreshData().catch(e => console.error('[data]', e.message)), 5 * 1000).unref();
-  setInterval(() => refreshData().catch(e => console.error('[data]', e.message)), 12 * 60 * 60 * 1000).unref();
-  console.log('[jobs] data-refresh scheduled (every 12h)');
+  // Chart data refresh: on boot, then every hour (LEG-117).
+  setTimeout(() => refreshCharts().catch(e => console.error('[data]', e.message)), 5 * 1000).unref();
+  setInterval(() => refreshCharts().catch(e => console.error('[data]', e.message)), 60 * 60 * 1000).unref();
+  console.log('[jobs] data-refresh scheduled (every 1h)');
 }

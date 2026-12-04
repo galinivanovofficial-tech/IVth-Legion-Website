@@ -2281,6 +2281,10 @@ div.ipo-note p{margin:0 0 8px}
       <div class="greeting">
         <h1>Charts</h1>
         <p>On-chain metrics &amp; seasonal ROI analysis.</p>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap;">
+          <button type="button" class="chart-tab" id="chartsRefreshBtn">↻ Refresh charts</button>
+          <span id="chartsRefreshMsg" class="ipo-dim"></span>
+        </div>
       </div>
 
       <div class="chart-tabs" id="chartMainTabs" style="margin-bottom:20px;">
@@ -5048,6 +5052,7 @@ div.ipo-note p{margin:0 0 8px}
 </script>
 
 <script src="app.js"></script>
+<script src="charts-refresh.js?v=1"></script>
 <script>
   /* ── Gate + hydrate the dashboard with the real member ── */
   function fmtDate(sec){ if(!sec) return '—'; return new Date(sec*1000).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}); }
