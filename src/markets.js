@@ -15,6 +15,11 @@ async function cached(key, ttlSec, fn) {
   return data;
 }
 
+// LEG-117: a forced chart refresh drops the cached chart data, so the next request fetches it fresh.
+export function clearChartCaches() {
+  for (const k of cache.keys()) if (/^(btc:|eth:|fng:|ytd:|supply-pl)/.test(k)) cache.delete(k);
+}
+
 // Yahoo Finance rate-limits (429) full browser user-agents from servers but accepts a minimal one.
 const uaFor = url => (/finance\.yahoo\.com/.test(url) ? 'Mozilla/5.0' : UA);
 

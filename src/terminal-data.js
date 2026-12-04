@@ -39,15 +39,20 @@ async function cddSeries() {
   const hist = readJSON(HISTORY, {});
   const cache = readJSON(CACHE, {});
   const cdd = { ...(hist.cdd || {}), ...cache };
-  try {
-    const recent = await getJSON('https://bitcoin-data.com/v1/cdd');
-    if (Array.isArray(recent) && recent.length) {
-      // the free window only covers the last 4 years, so keep every day we have ever seen
-      for (const r of recent) if (r.cdd != null) cache[r.d] = cdd[r.d] = +r.cdd;
-      fs.mkdirSync(path.dirname(CACHE), { recursive: true });
-      fs.writeFileSync(CACHE, JSON.stringify(cache));
-    }
-  } catch (e) { console.log('[data] CDD fetch failed, using cached copy:', e.message); }
+  // LEG-117: BGeometrics allows 10 requests/hour; with hourly + manual refreshes ask at most every 30 min.
+  let recentCopy = false;
+  try { recentCopy = Date.now() - fs.statSync(CACHE).mtimeMs < 30 * 60 * 1000; } catch {}
+  if (!recentCopy) {
+    try {
+      const recent = await getJSON('https://bitcoin-data.com/v1/cdd');
+      if (Array.isArray(recent) && recent.length) {
+        // the free window only covers the last 4 years, so keep every day we have ever seen
+        for (const r of recent) if (r.cdd != null) cache[r.d] = cdd[r.d] = +r.cdd;
+        fs.mkdirSync(path.dirname(CACHE), { recursive: true });
+        fs.writeFileSync(CACHE, JSON.stringify(cache));
+      }
+    } catch (e) { console.log('[data] CDD fetch failed, using cached copy:', e.message); }
+  }
   return { cdd, x0: hist.x0 || null, reconTo: hist.reconTo || null };
 }
 

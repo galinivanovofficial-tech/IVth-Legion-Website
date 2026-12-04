@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { buildTerminal } from './terminal-data.js';
 import { updateMiningCost } from './mining-cost.js';
 import { config } from './config.js';
+import { requireAuth, rateLimit } from './auth.js';
+import { clearChartCaches } from './markets.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Generated chart data goes to the writable data dir (in production public/ is read-only inside the image).
@@ -17,10 +19,17 @@ export function registerDataFileRoutes(router) {
     router.get('/' + f, (req, res) => {
       const fresh = path.join(OUT, f);
       const file = fs.existsSync(fresh) ? fresh : path.join(PUBLIC, f);
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
+      const st = fs.statSync(file);
+      const etag = `"${st.size}-${Math.floor(st.mtimeMs)}"`;
+      // LEG-117: no-cache = the browser asks every time; 304 (no body) when nothing changed.
+      const head = { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', ETag: etag };
+      if (req.headers['if-none-match'] === etag) { res.writeHead(304, head); return res.end(); }
+      res.writeHead(200, head);
       fs.createReadStream(file).pipe(res);
     });
   }
+  router.get('/api/charts/status', (req, res) => res.json(200, chartsStatus()));
+  router.post('/api/charts/refresh', forceRefresh);
 }
 
 async function fetchJSON(url) {
@@ -168,4 +177,35 @@ export async function refreshData() {
   try { await updateMiningCost(); } catch (e) { console.log('[data] Mining cost update failed:', e.message); }
 
   console.log('[data] All data files refreshed');
+}
+
+// ---- LEG-117: one refresh at a time, and no new refresh within 5 minutes of the last one ----
+const FRESH_MS = 5 * 60 * 1000;
+const state = { at: 0, running: null };   // at = when the last refresh finished (ms), running = the refresh in progress
+
+export function chartsStatus() {
+  return { updatedAt: state.at ? new Date(state.at).toISOString() : null, running: !!state.running };
+}
+
+export function refreshCharts() {
+  if (!state.running) {
+    state.running = refreshData()
+      .then(() => { state.at = Date.now(); })
+      .finally(() => { state.running = null; });
+  }
+  return state.running;
+}
+
+async function forceRefresh(req, res) {
+  if (!requireAuth(req, res)) return;
+  if (!rateLimit('charts-refresh:' + req.ip, 5, 60 * 1000)) return res.json(429, { error: 'Too many requests, try again in a minute.' });
+  if (!state.running && Date.now() - state.at < FRESH_MS) return res.json(200, { status: 'fresh', ...chartsStatus() });
+  clearChartCaches();
+  try {
+    await refreshCharts();
+    res.json(200, { status: 'updated', ...chartsStatus() });
+  } catch (e) {
+    console.error('[data] forced refresh failed:', e.message);
+    res.json(502, { error: 'Refresh failed, the last good data is still shown.', ...chartsStatus() });
+  }
 }
