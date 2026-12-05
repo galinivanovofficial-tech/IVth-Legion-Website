@@ -18,7 +18,11 @@ const SEED = path.join(__dirname, 'whale-seed.json');
 const CACHE = path.join(config.dataDir, 'whale-cache.json');
 const CDD_HISTORY = path.join(__dirname, 'cdd-history.json');
 const CDD_CACHE = path.join(config.dataDir, 'cdd-cache.json');
-const START = '2012-01-01', WINDOW = 365, MIN_DAYS = 120, DAY = 864e5;
+const START = '2012-01-01', WINDOW = 365, MIN_DAYS = 120, SMOOTH = 7, DAY = 864e5;
+// Score scale: the distribution (0%, 5% … 100% quantiles) of Into The Cryptoverse's Whale Activity Score, read from their
+// chart (2012-04 → 2026-12-04). Our combined anomaly is mapped quantile-to-quantile onto it, so our 0.7 is as rare as theirs.
+// The inputs differ (theirs are paid data), so timing matches only partly (rank correlation ~0.36 vs 0.31 before calibration).
+const ITC_Q = [0.002, 0.019, 0.055, 0.078, 0.101, 0.133, 0.162, 0.193, 0.225, 0.261, 0.295, 0.335, 0.373, 0.409, 0.456, 0.524, 0.586, 0.668, 0.766, 0.89, 0.981];
 const BG = { sup100: 'coins-addr-1K-100-BTC', sup1k: 'coins-addr-10K-1K-BTC', sup10k: 'coins-addr-10K-BTC',
   adr100: 'balance-addr-1K-100-BTC', adr1k: 'balance-addr-10K-1K-BTC', adr10k: 'balance-addr-10K-BTC' };
 
@@ -96,9 +100,27 @@ export function robustZ(x, mode) {
     const dev = w.map(v => Math.abs(v - med)).sort((a, b) => a - b);
     const mad = dev[dev.length >> 1] * 1.4826 || 1e-9;
     const z = (x[i] - med) / mad;
-    out[i] = Math.min(10, Math.round(Math.max(0, mode === 'abs' ? Math.abs(z) : z) * 10) / 10);
+    out[i] = Math.min(10, Math.max(0, mode === 'abs' ? Math.abs(z) : z));
   }
   return out;
+}
+
+// trailing SMOOTH-day mean (ITC also smooths day-to-day noise), rounded to 0.1 to keep the file small
+function smooth(x) {
+  return x.map((v, i) => {
+    if (v == null) return null;
+    let s = 0, c = 0;
+    for (let j = Math.max(0, i - SMOOTH + 1); j <= i; j++) if (x[j] != null) { s += x[j]; c++; }
+    return Math.round(s / c * 10) / 10;
+  });
+}
+
+const quantiles = (vals, n) => { const v = vals.filter(x => x != null).sort((a, b) => a - b); return Array.from({ length: n }, (_, k) => +v[Math.round(k / (n - 1) * (v.length - 1))].toFixed(3)); };
+// weighted mean of the inputs' anomalies on day t (w(input) = weight); null when no weighted input has data
+export function combine(inputs, t, w) {
+  let s = 0, c = 0;
+  for (const i of inputs) { const v = t < i.from ? null : i.a[t - i.from]; const k = w(i); if (v != null && k > 0) { s += k * v; c += k; } }
+  return c ? s / c : null;
 }
 
 export function computeWhale({ cm, vol, ntx, outv, cdd, coh }, end) {
@@ -113,28 +135,33 @@ export function computeWhale({ cm, vol, ntx, outv, cdd, coh }, end) {
   const inputs = [
     ['wt', 'usdVol', 'On-chain USD Volume', 'up', d => ln(vol[d])],
     ['wt', 'avgTx', 'Avg. Transaction Value ($)', 'up', d => (vol[d] && ntx[d] ? ln(vol[d] / ntx[d]) : null)],
-    ['wt', 'avgTfr', 'Avg. Transfer Size (BTC)', 'up', d => (outv[d] && c(d).tfr ? ln(outv[d] / c(d).tfr) : null)],
+    ['wt', 'avgTfr', 'Avg. Transfer Size (BTC)', 'up0', d => (outv[d] && c(d).tfr ? ln(outv[d] / c(d).tfr) : null)],
     ['ea', 'inflow', 'Exchange Inflow', 'up', d => ln(c(d).fin)],
     ['ea', 'outflow', 'Exchange Outflow', 'up', d => ln(c(d).fout)],
-    ['ea', 'netflow', 'Net Flow vs Reserve', 'abs', d => (c(d).res ? (c(d).fin - c(d).fout) / c(d).res : null)],
-    ['ea', 'reserve7', 'Reserve Change (7d)', 'abs', d => { const a = c(d).res, b = (cm[new Date(Date.parse(d) - 7 * DAY).toISOString().slice(0, 10)] || {}).res; return a && b ? a / b - 1 : null; }],
-    ['ec', 'inShare', 'Inflow Share of Volume', 'up', d => (outv[d] && c(d).fin ? c(d).fin / outv[d] : null)],
+    ['ea', 'netflow', 'Net Flow vs Reserve', 'abs0', d => (c(d).res ? (c(d).fin - c(d).fout) / c(d).res : null)],
+    ['ea', 'reserve7', 'Reserve Change (7d)', 'abs0', d => { const a = c(d).res, b = (cm[new Date(Date.parse(d) - 7 * DAY).toISOString().slice(0, 10)] || {}).res; return a && b ? a / b - 1 : null; }],
+    ['ec', 'inShare', 'Inflow Share of Volume', 'up0', d => (outv[d] && c(d).fin ? c(d).fin / outv[d] : null)],
     ['ec', 'cdd', 'Coin Days Destroyed', 'up', d => ln(cdd[d])],
     ['ec', 'dormancy', 'Dormancy (CDD / Volume)', 'up', d => (cdd[d] && outv[d] ? ln(cdd[d] / outv[d]) : null)],
     ['wh', 'sup100', '100–1K Supply (30d)', 'abs', pct(coh.sup100, 30)],
     ['wh', 'sup1k', '1K–10K Supply (30d)', 'abs', pct(coh.sup1k, 30)],
-    ['wh', 'sup10k', '10K+ Supply (30d)', 'abs', pct(coh.sup10k, 30)],
+    ['wh', 'sup10k', '10K+ Supply (30d)', 'abs0', pct(coh.sup10k, 30)],
     ['wh', 'adr100', '100–1K Addresses (30d)', 'abs', pct(coh.adr100, 30)],
-    ['wh', 'adr1k', '1K+ Addresses (30d)', 'abs', pct(adr1k, 30)],
+    ['wh', 'adr1k', '1K+ Addresses (30d)', 'abs0', pct(adr1k, 30)],
   ];
   const s0 = days.indexOf(START);
   const o = { start: START, end, groups: GROUPS, price: days.slice(s0).map(d => (c(d).p ? +c(d).p.toPrecision(5) : null)), inputs: [] };
-  for (const [g, id, label, mode, f] of inputs) {
-    const a = robustZ(col(f), mode).slice(s0);
+  for (const [g, id, label, m, f] of inputs) {
+    const off = m.endsWith('0'), mode = off ? m.slice(0, -1) : m; // '…0' = shipped with weight 0 (user can raise it)
+    const a = smooth(robustZ(col(f), mode)).slice(s0);
     const from = a.findIndex(v => v != null);
     if (from < 0) continue;
-    o.inputs.push({ g, id, label, from, a: a.slice(from) }); // values ×1 decimal; leading empty days dropped (from = offset)
+    o.inputs.push({ g, id, label, w0: off ? 0 : 1, from, a: a.slice(from) }); // leading empty days dropped (from = offset)
   }
+  // calibration knots: quantiles of our default-weight headline and of each component, matched to ITC_Q in the browser
+  const n = o.price.length, days0 = [...Array(n).keys()];
+  o.cal = { q: ITC_Q, head: quantiles(days0.map(t => combine(o.inputs, t, i => i.w0)), ITC_Q.length), comp: {} };
+  for (const gr of GROUPS) o.cal.comp[gr.id] = quantiles(days0.map(t => combine(o.inputs.filter(i => i.g === gr.id), t, i => i.w0 || 0.0001)), ITC_Q.length);
   return o;
 }
 
