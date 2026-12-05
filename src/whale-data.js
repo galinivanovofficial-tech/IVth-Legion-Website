@@ -14,6 +14,7 @@ import { config } from './config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(config.dataDir, 'charts', 'whale-activity.js');
+const FORMAT = 2;   // bump when the shape of LEGION_WHALE changes, so a cached old file is rebuilt (LEG-121)
 const SEED = path.join(__dirname, 'whale-seed.json');
 const CACHE = path.join(config.dataDir, 'whale-cache.json');
 const CDD_HISTORY = path.join(__dirname, 'cdd-history.json');
@@ -167,11 +168,15 @@ export function computeWhale({ cm, vol, ntx, outv, cdd, coh }, end) {
 
 // The inputs are daily, so rebuilding more often than every 6 hours only costs CPU (~3 s) and API calls.
 export async function buildWhale() {
-  try { if (Date.now() - fs.statSync(OUT).mtimeMs < 6 * 3600 * 1000) return null; } catch {}
+  // Skip only if the file is fresh AND in the current format; an old-format file is rebuilt at once (LEG-121).
+  try {
+    const fresh = Date.now() - fs.statSync(OUT).mtimeMs < 6 * 3600 * 1000;
+    if (fresh && fs.readFileSync(OUT, 'utf8').startsWith(`window.LEGION_WHALE={"v":${FORMAT},`)) return null;
+  } catch {}
   const [cm, vol, ntx, outv, coh] = await Promise.all([coinMetrics(), blockchainCom('estimated-transaction-volume-usd'),
     blockchainCom('n-transactions'), blockchainCom('output-volume'), cohorts()]);
   const end = Object.keys(cm).filter(d => cm[d].p).sort().pop();
-  const o = computeWhale({ cm, vol, ntx, outv, cdd: measuredCDD(), coh }, end);
+  const o = { v: FORMAT, ...computeWhale({ cm, vol, ntx, outv, cdd: measuredCDD(), coh }, end) };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, `window.LEGION_WHALE=${JSON.stringify(o)};\n`);
   console.log(`[data] whale-activity.js updated — ${end}, ${o.inputs.length} inputs`);
