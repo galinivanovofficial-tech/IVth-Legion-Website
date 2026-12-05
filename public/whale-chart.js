@@ -9,8 +9,15 @@
   const st = { w: {}, renorm: false, ma: 0, type: 'raw', scale: 'log', hHi: false, hCut: 0.7, cHi: false, cCut: 0.7, cSel: {}, cShow: {} };
   let root, canvas, tip, zoom = null, drag = null, D = null, t0 = 0, geo = null, S = null;
 
-  // root-mean-square of the anomalies -> 0..1: about 0 for normal days, 0.4 at 2σ, 0.86 at 3σ, ~1 beyond 4σ
-  const toScore = r => (r == null ? null : 1 - Math.exp(-(Math.max(0, r - 1) ** 2) / 2));
+  // weighted mean anomaly -> 0..1 through the calibration knots (quantile-to-quantile onto ITC's score distribution)
+  const toScore = (r, K) => {
+    if (r == null) return null;
+    const Q = D.cal.q, n = K.length - 1;
+    if (r <= K[0]) return Q[0];
+    if (r >= K[n]) return Q[n];
+    let i = 0; while (i < n - 1 && r >= K[i + 1]) i++;
+    return K[i + 1] > K[i] ? Q[i] + (Q[i + 1] - Q[i]) * (r - K[i]) / (K[i + 1] - K[i]) : Q[i + 1];
+  };
   const fmtUsd = v => v == null ? '—' : v >= 1e3 ? '$' + Math.round(v).toLocaleString('en-US') : '$' + v.toFixed(2);
   const fmtS = v => (v == null ? '—' : v.toFixed(3));
   const tickLbl = v => v >= 1e6 ? (v / 1e6) + 'M' : v >= 1e3 ? (v / 1e3) + 'K' : String(v);
@@ -29,11 +36,12 @@
       let s = 0, w = 0; const gs = {}, gn = {};
       for (const inp of D.inputs) {
         const v = val(inp, t); if (v == null) continue;
-        gs[inp.g] = (gs[inp.g] || 0) + v * v; gn[inp.g] = (gn[inp.g] || 0) + 1;   // published components: equal weights
-        const wi = st.w[inp.id]; if (wi > 0) { s += wi * v * v; w += wi; }
+        const k0 = inp.w0 || 0.0001;                                      // published components: default weights
+        gs[inp.g] = (gs[inp.g] || 0) + k0 * v; gn[inp.g] = (gn[inp.g] || 0) + k0;
+        const wi = st.w[inp.id]; if (wi > 0) { s += wi * v; w += wi; }
       }
-      if (w > 0) head[t] = toScore(Math.sqrt(s / w));
-      for (const g in gs) comp[g][t] = toScore(Math.sqrt(gs[g] / gn[g]));
+      if (w > 0) head[t] = toScore(s / w, D.cal.head);
+      for (const g in gs) comp[g][t] = toScore(gs[g] / gn[g], D.cal.comp[g]);
     }
     let h = head;
     if (st.ma > 1) h = head.map((_, t) => { let s = 0, c = 0; for (let j = Math.max(0, t - st.ma + 1); j <= t; j++) if (head[j] != null) { s += head[j]; c++; } return head[t] == null || t < st.ma - 1 || !c ? null : s / c; }); // blank until a full window exists
@@ -52,9 +60,9 @@
     root = document.getElementById('wh-root');
     if (!root || root.dataset.ready) return !!root;
     D = window.LEGION_WHALE;
-    if (!D || !D.inputs) { root.innerHTML = '<p class="ipo-note">Data not loaded.</p>'; return false; }
+    if (!D || !D.inputs || !D.cal) { root.innerHTML = '<p class="ipo-note">Data not loaded.</p>'; return false; }
     t0 = Date.parse(D.start);
-    D.inputs.forEach(i => { if (!(i.id in st.w)) st.w[i.id] = 1; });
+    D.inputs.forEach(i => { if (!(i.id in st.w)) st.w[i.id] = i.w0 ?? 1; });
     D.groups.forEach(g => { if (!(g.id in st.cSel)) { st.cSel[g.id] = true; st.cShow[g.id] = false; } });
     root.dataset.ready = '1';
     const cards = D.groups.map(g => `<div class="wh-card"><div class="wh-card-t"><i style="background:${g.color}"></i>${g.label}</div><div class="wh-sl">` +

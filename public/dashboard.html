@@ -2404,7 +2404,7 @@ div.ipo-note p{margin:0 0 8px}
           <div id="wh-root" class="ipo-root"></div>
           <p class="chart-note" style="margin:4px 16px 16px;">
             <strong style="color:var(--text);">What it shows:</strong> how unusual Bitcoin whale activity is compared with its own last 365 days, from 0 (normal) to 1 (extreme). It measures intensity, not direction: a high score is neither bullish nor bearish by itself.<br>
-            <strong style="color:var(--text);">How it works:</strong> every input is turned into a robust z-score (distance from its 1-year median, in median absolute deviations). The headline combines all weighted inputs together (root-mean-square), so it is <em>not</em> the average of the four components: one group can be high while the headline stays low. The four groups:
+            <strong style="color:var(--text);">How it works:</strong> every input is turned into a robust z-score (distance from its 1-year median, in median absolute deviations), smoothed over 7 days. The headline is the weighted average of all inputs together, so it is <em>not</em> the average of the four components: one group can be high while the headline stays low. The score scale is calibrated to Into The Cryptoverse's Whale Activity Score, so a 0.7 here is as rare as a 0.7 there; their inputs are paid data, so peaks line up only partly. Inputs that did not track their score start at weight 0 (move them up to include them). The four groups:
             <span style="color:#f39c12;">Whale Transactions</span> (on-chain USD volume, average transaction value, average transfer size),
             <span style="color:#a66bff;">Exchange Activity</span> (inflow, outflow, net flow vs reserve, 7-day reserve change),
             <span style="color:#22c7d6;">Exchange Inflow Composition</span> (inflow share of on-chain volume, coin days destroyed, dormancy),
@@ -3184,8 +3184,8 @@ div.ipo-note p{margin:0 0 8px}
 <script src="onchain-terminal.js?v=20261113"></script>
 <script src="terminal-chart.js?v=2"></script>
 <script src="mvrvz-chart.js?v=4"></script>
-<script src="whale-activity.js?v=20261205"></script>
-<script src="whale-chart.js?v=1"></script>
+<script src="whale-activity.js?v=20261205b"></script>
+<script src="whale-chart.js?v=2"></script>
 <script src="eth-regression-chart.js?v=3"></script>
 <script src="halving-chart.js?v=1"></script>
 <script src="recession-map.js?v=5"></script>
