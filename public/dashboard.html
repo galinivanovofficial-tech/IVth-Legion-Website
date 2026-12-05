@@ -2295,6 +2295,7 @@ div.ipo-note p{margin:0 0 8px}
         <button class="chart-tab" onclick="switchChartTab('shutdown', this)">BTC vs Gov Shutdowns</button>
         <button class="chart-tab" onclick="switchChartTab('terminal', this)">Terminal Price</button>
         <button class="chart-tab" onclick="switchChartTab('mvrvz', this)">MVRV Z-Score</button>
+        <button class="chart-tab" onclick="switchChartTab('whale', this)">Whale Activity Score</button>
         <button class="chart-tab" onclick="switchChartTab('ethreg', this)">ETH Regression Bands</button>
         <button class="chart-tab" onclick="switchChartTab('ethcyc', this)">ETH Cycle Bands</button>
         <button class="chart-tab" onclick="switchChartTab('halving', this)">Halving Progress</button>
@@ -2390,6 +2391,27 @@ div.ipo-note p{margin:0 0 8px}
             Data: Coin Metrics (price, supply, MVRV), refreshed every 12 hours; values match BGeometrics' MVRV Z-Score.
           </p>
           <div id="mvz-explain" class="mvz-explain"></div>
+        </div>
+      </div>
+
+      <!-- ── Whale Activity Score ── -->
+      <div class="chart-sub" id="chartSub-whale" style="display:none;">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">🐋 Whale Activity Score</span>
+            <span class="panel-badge">Daily · 0–1</span>
+          </div>
+          <div id="wh-root" class="ipo-root"></div>
+          <p class="chart-note" style="margin:4px 16px 16px;">
+            <strong style="color:var(--text);">What it shows:</strong> how unusual Bitcoin whale activity is compared with its own last 365 days, from 0 (normal) to 1 (extreme). It measures intensity, not direction: a high score is neither bullish nor bearish by itself.<br>
+            <strong style="color:var(--text);">How it works:</strong> every input is turned into a robust z-score (distance from its 1-year median, in median absolute deviations). The headline combines all weighted inputs together (root-mean-square), so it is <em>not</em> the average of the four components: one group can be high while the headline stays low. The four groups:
+            <span style="color:#f39c12;">Whale Transactions</span> (on-chain USD volume, average transaction value, average transfer size),
+            <span style="color:#a66bff;">Exchange Activity</span> (inflow, outflow, net flow vs reserve, 7-day reserve change),
+            <span style="color:#22c7d6;">Exchange Inflow Composition</span> (inflow share of on-chain volume, coin days destroyed, dormancy),
+            <span style="color:#3ecf6e;">Whale Holder Positioning</span> (30-day change in supply and address count of 100–1K, 1K–10K and 10K+ BTC wallets).<br>
+            <strong style="color:var(--text);">How to use it:</strong> move the input weights, smooth with a moving average, or switch on highlights to shade days above a cutoff (grey = headline, colour = the highest selected component). Hover for all four component scores ranked. Drag to zoom, double-click to reset. These controls change this view only.<br>
+            <strong style="color:var(--text);">Data:</strong> Coin Metrics and blockchain.com (from 2012), BGeometrics wallet cohorts and coin days destroyed (from late 2022, so the holder and coin-age groups start then). Refreshed every 12 hours. An analysis tool, not investment advice.
+          </p>
         </div>
       </div>
 
@@ -3162,6 +3184,8 @@ div.ipo-note p{margin:0 0 8px}
 <script src="onchain-terminal.js?v=20261113"></script>
 <script src="terminal-chart.js?v=2"></script>
 <script src="mvrvz-chart.js?v=4"></script>
+<script src="whale-activity.js?v=20261205"></script>
+<script src="whale-chart.js?v=1"></script>
 <script src="eth-regression-chart.js?v=3"></script>
 <script src="halving-chart.js?v=1"></script>
 <script src="recession-map.js?v=5"></script>
@@ -3364,6 +3388,7 @@ div.ipo-note p{margin:0 0 8px}
     if (tab === 'shutdown' && window.LegionShutdown) window.LegionShutdown.draw();
     if (tab === 'terminal' && window.LegionTerminal) window.LegionTerminal.draw();
     if (tab === 'mvrvz' && window.LegionMVRVZ) window.LegionMVRVZ.draw();
+    if (tab === 'whale' && window.LegionWhale) window.LegionWhale.draw();
     if (tab === 'halving' && window.LegionHalving) window.LegionHalving.draw();
     if ((tab === 'ethreg' || tab === 'ethcyc') && window.LegionETHReg) window.LegionETHReg.draw(tab === 'ethcyc' ? 'cyc' : 'ext');
     if (tab === 'miningCost' && window.LegionMiningCost) window.LegionMiningCost.draw();
@@ -5040,6 +5065,10 @@ div.ipo-note p{margin:0 0 8px}
       if (r) { r.removeAttribute('data-ready'); if (r.offsetParent && window.LegionTerminal) window.LegionTerminal.draw(); }
       var mz = document.getElementById('mvz-root');
       if (mz) { mz.removeAttribute('data-ready'); if (mz.offsetParent && window.LegionMVRVZ) window.LegionMVRVZ.draw(); }
+    });
+    reloadDataScript('whale-activity.js', function(){
+      var wr = document.getElementById('wh-root');
+      if (wr) { wr.innerHTML = ''; wr.removeAttribute('data-ready'); if (wr.offsetParent && window.LegionWhale) window.LegionWhale.draw(); }
     });
     reloadDataScript('mining-cost.js', function(){
       var mc = document.getElementById('mc-root');
