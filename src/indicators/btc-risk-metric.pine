@@ -1,6 +1,6 @@
 // This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
-// © Skywalking2874 (risk math, K5YcHwKk) · fixed + restyled as an "Into The Cryptoverse"
-//   historical-risk-levels scatter for the IVth Legion.
+// © Skywalking2874 (risk math, K5YcHwKk) · fixed + restyled as a historical-risk-levels scatter
+//   for the IVth Legion.
 //
 // VERIFIED: compiled clean in TradingView's Pine Editor on 2026-07-12 (0 errors,
 // 1 harmless "recommend v6" notice). Confirmed live via pine_smart_compile.
@@ -25,7 +25,7 @@
 // vs. his real values). Set SMA back to 374 / k to 0.395 for the original
 // Skywalking formula exactly, bar_index bug and all.
 //
-// READING THE COLOURS (10 bins, blue -> red, matching the ITC legend)
+// READING THE COLOURS (10 bins, blue -> red)
 //   RED  (0.8-1.0) = euphoria: price stretched far above trend for how mature
 //                    the cycle is -- historically the distribution zone.
 //   BLUE (0.0-0.2) = apathy/capitulation: price at or below trend -- historically
@@ -36,7 +36,7 @@
 //   revisited, vs. a red euphoric top which historically holds.
 //
 // SETUP: put this on an INDEX:BTCUSD chart, Daily+, price scale set to
-// Logarithmic (bottom-right of the price axis) to match the ITC look.
+// Logarithmic (bottom-right of the price axis) for the cleanest view.
 //@version=5
 indicator("BTC Historical Risk Levels", shorttitle="BTC Risk", overlay=true, max_bars_back=5000)
 

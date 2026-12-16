@@ -2295,7 +2295,7 @@ div.ipo-note p{margin:0 0 8px}
         <button class="chart-tab" onclick="switchChartTab('shutdown', this)">BTC vs Gov Shutdowns</button>
         <button class="chart-tab" onclick="switchChartTab('terminal', this)">Terminal Price</button>
         <button class="chart-tab" onclick="switchChartTab('mvrvz', this)">MVRV Z-Score</button>
-        <button class="chart-tab" onclick="switchChartTab('whale', this)">Whale Activity Score</button>
+        <button class="chart-tab" onclick="switchChartTab('whale', this)">Big Orders</button>
         <button class="chart-tab" onclick="switchChartTab('ethreg', this)">ETH Regression Bands</button>
         <button class="chart-tab" onclick="switchChartTab('ethcyc', this)">ETH Cycle Bands</button>
         <button class="chart-tab" onclick="switchChartTab('halving', this)">Halving Progress</button>
@@ -2318,7 +2318,7 @@ div.ipo-note p{margin:0 0 8px}
             <strong style="color:#ff9f43;">Balanced Price</strong> is Realized minus Transferred Price and has marked the cycle bottoms.<br>
             <strong style="color:var(--text);">How to read it:</strong> price near the red line = cycle-top territory, take profit; price at or under the orange line = generational buy zone;
             price under the green line = most holders are at a loss (bear-market accumulation). Drag across the chart to zoom, double-click or right-click to reset, click a name to hide it.
-            Data: Coin Metrics (price, supply, MVRV → Realized Price) and BGeometrics (coin-days destroyed), refreshed every 12 hours. Daily coin-days data before Nov 2022 is not freely available, so Terminal and Balanced Price before that date are reconstructed: pinned to Into The Cryptoverse values on 24 Nov 2010, 3 Jul 2011, 6 Apr 2013, 19 Feb 2014 and 20 Nov 2017, and spread between them by price, supply and MVRV (about 3–5% accuracy). From Nov 2022 they are measured.
+            Data: Coin Metrics (price, supply, MVRV → Realized Price) and BGeometrics (coin-days destroyed), refreshed every 12 hours. Daily coin-days data before Nov 2022 is not freely available, so Terminal and Balanced Price before that date are reconstructed: pinned to published reference values on 24 Nov 2010, 3 Jul 2011, 6 Apr 2013, 19 Feb 2014 and 20 Nov 2017, and spread between them by price, supply and MVRV (about 3–5% accuracy). From Nov 2022 they are measured.
           </p>
         </div>
       </div>
@@ -2394,23 +2394,24 @@ div.ipo-note p{margin:0 0 8px}
         </div>
       </div>
 
-      <!-- ── Whale Activity Score ── -->
+      <!-- ── Big Orders (whale activity score) ── -->
       <div class="chart-sub" id="chartSub-whale" style="display:none;">
         <div class="panel">
           <div class="panel-header">
-            <span class="panel-title">🐋 Whale Activity Score</span>
+            <span class="panel-title">🐋 Big Orders</span>
             <span class="panel-badge">Daily · 0–1</span>
           </div>
           <div id="wh-root" class="ipo-root"></div>
           <p class="chart-note" style="margin:4px 16px 16px;">
-            <strong style="color:var(--text);">What it shows:</strong> how unusual Bitcoin whale activity is compared with its own last 365 days, from 0 (normal) to 1 (extreme). It measures intensity, not direction: a high score is neither bullish nor bearish by itself.<br>
-            <strong style="color:var(--text);">How it works:</strong> every input is turned into a robust z-score (distance from its 1-year median, in median absolute deviations), smoothed over 7 days. The headline is the weighted average of all inputs together, so it is <em>not</em> the average of the four components: one group can be high while the headline stays low. The score scale is calibrated to Into The Cryptoverse's Whale Activity Score, so a 0.7 here is as rare as a 0.7 there; their inputs are paid data, so peaks line up only partly. Inputs that did not track their score start at weight 0 (move them up to include them). The four groups:
-            <span style="color:#f39c12;">Whale Transactions</span> (on-chain USD volume, average transaction value, average transfer size),
+            <strong style="color:var(--text);">What it shows:</strong> how unusual Bitcoin big-order (whale) activity is compared with its own last 365 days, from 0 (normal) to 1 (extreme). It measures intensity, not direction: a high score is neither bullish nor bearish by itself.<br>
+            <strong style="color:var(--text);">How it works:</strong> every input is turned into a robust z-score (distance from its 1-year median, in median absolute deviations), smoothed over 7 days. The headline is the weighted average of all inputs together, so it is <em>not</em> the average of the four components: one group can be high while the headline stays low. The score scale is calibrated to a reference distribution, so 0.7 and above marks rare days. Inputs that added noise in testing start at weight 0 (move them up to include them). The four groups:
+            <span style="color:#f39c12;">Whale Transactions</span> (daily count of $100K+ and $1M+ transactions, plus their share, average size and volume),
             <span style="color:#a66bff;">Exchange Activity</span> (inflow, outflow, net flow vs reserve, 7-day reserve change),
             <span style="color:#22c7d6;">Exchange Inflow Composition</span> (inflow share of on-chain volume, coin days destroyed, dormancy),
-            <span style="color:#3ecf6e;">Whale Holder Positioning</span> (30-day change in supply and address count of 100–1K, 1K–10K and 10K+ BTC wallets).<br>
+            <span style="color:#3ecf6e;">Whale Holder Positioning</span> (30-day change in supply, address count and address share of 100–1K and 1K+ BTC wallets).<br>
+            <strong style="color:var(--text);">Bottom level (green):</strong> Bitcoin's cycle lows came in US midterm-election years or the January right after (January 2015, December 2018, November 2022); 2026 is the next midterm year. The default weights were tuned so those three lows reached the same score, about 0.94 (the line is drawn at 0.935). The faint bands are the midterm windows (midterm year + the January after); green marks days at the bottom level inside them. In those windows the level was reached 5 times: at the three lows, in September 2022 (then −20%) and in October 2014, three months before the 2015 low (then −46%). Tuned on three lows, so read it as history, not a forecast. Dashed lines mark past cycle lows (green) and highs (red).<br>
             <strong style="color:var(--text);">How to use it:</strong> move the input weights, smooth with a moving average, or switch on highlights to shade days above a cutoff (grey = headline, colour = the highest selected component). Hover for all four component scores ranked. Drag to zoom, double-click to reset. These controls change this view only.<br>
-            <strong style="color:var(--text);">Data:</strong> Coin Metrics and blockchain.com (from 2012), BGeometrics wallet cohorts and coin days destroyed (from late 2022, so the holder and coin-age groups start then). Refreshed every 12 hours. An analysis tool, not investment advice.
+            <strong style="color:var(--text);">Data:</strong> Google BigQuery public Bitcoin data (every transaction, from 2012), Coin Metrics and blockchain.com (from 2012), BGeometrics wallet cohorts and coin days destroyed (from late 2022, so the holder and coin-age groups start then). Refreshed every 12 hours. An analysis tool, not investment advice.
           </p>
         </div>
       </div>
@@ -2630,7 +2631,7 @@ div.ipo-note p{margin:0 0 8px}
             <code>raw = sign(d)·|d|<sup>1.0</sup>·ageDays<sup>0.5</sup></code> → diminishing-returns weighting ·
             <code>risk = (raw − min) / (max − min)</code> → normalised 0–1 over all history.
             Colour = risk band (blue = accumulate / undervalued, red = euphoria / distribute).
-            Data: daily BTC close since 2011 (blockchain.info). This reconstruction reads ~0.05 below Into The Cryptoverse by design.
+            Data: daily BTC close since 2011 (blockchain.info).
           </p>
         </div>
       </div>
@@ -3184,8 +3185,8 @@ div.ipo-note p{margin:0 0 8px}
 <script src="onchain-terminal.js?v=20261113"></script>
 <script src="terminal-chart.js?v=2"></script>
 <script src="mvrvz-chart.js?v=4"></script>
-<script src="whale-activity.js?v=20261205b"></script>
-<script src="whale-chart.js?v=2"></script>
+<script src="whale-activity.js?v=20261205i"></script>
+<script src="whale-chart.js?v=9"></script>
 <script src="eth-regression-chart.js?v=3"></script>
 <script src="halving-chart.js?v=1"></script>
 <script src="recession-map.js?v=5"></script>
