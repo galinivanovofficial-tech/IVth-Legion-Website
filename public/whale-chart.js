@@ -1,15 +1,15 @@
-/* Whale Activity Score: an anomaly score (0..1) of how unusual Bitcoin whale activity is, with BTC price for context.
+/* Big Orders (whale activity score): an anomaly score (0..1) of how unusual Bitcoin whale activity is, with BTC price for context.
    Data: window.LEGION_WHALE from whale-activity.js (built by src/whale-data.js). Each input carries a daily anomaly
    (robust z vs. the trailing 365 days); the score is combined here so the weights, moving average and highlights stay live. */
 (function () {
   'use strict';
 
   const DAY = 864e5;
-  const C = { price: '#4a9eff', score: '#ef5350', grid: 'rgba(255,255,255,0.06)', label: '#8a8fa8', gray: 'rgba(255,255,255,0.09)' };
-  const st = { w: {}, renorm: false, ma: 0, type: 'raw', scale: 'log', hHi: false, hCut: 0.7, cHi: false, cCut: 0.7, cSel: {}, cShow: {} };
+  const C = { price: '#4a9eff', score: '#ef5350', grid: 'rgba(255,255,255,0.06)', label: '#8a8fa8', gray: 'rgba(255,255,255,0.09)', zone: 'rgba(62,207,110,0.16)', low: '#3ecf6e', high: '#ef5350' };
+  const st = { w: {}, renorm: false, ma: 0, type: 'raw', scale: 'log', hHi: false, hCut: 0.7, cHi: false, cCut: 0.7, cSel: {}, cShow: {}, bz: true, ev: true };
   let root, canvas, tip, zoom = null, drag = null, D = null, t0 = 0, geo = null, S = null;
 
-  // weighted mean anomaly -> 0..1 through the calibration knots (quantile-to-quantile onto ITC's score distribution)
+  // weighted mean anomaly -> 0..1 through the calibration knots (quantile-to-quantile onto the reference score distribution)
   const toScore = (r, K) => {
     if (r == null) return null;
     const Q = D.cal.q, n = K.length - 1;
@@ -49,7 +49,48 @@
       let lo = Infinity, hi = -Infinity; for (const v of h) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
       if (hi > lo) h = h.map(v => (v == null ? null : (v - lo) / (hi - lo)));
     }
-    S = { head: h, comp };
+    // bottom level: inside a US midterm window (midterm year + the January after), the headline is at or above D.bz.score
+    const win = head.map((_, t) => { const d = dateOf(t), y = d.getUTCFullYear(); return !D.bz || !D.bz.midterm || y % 4 === 2 || (y % 4 === 3 && d.getUTCMonth() === 0); });
+    const bz = head.map((v, t) => !!(D.bz && win[t] && v != null && v >= D.bz.score));
+    S = { head: h, comp, bz, win };
+  }
+
+  // every stretch where the shown headline reached the bottom level (gaps up to 30 days joined), with what price did next
+  function episodes() {
+    const out = [], H = S.head, P = D.price, n = P.length;
+    for (let t = 0; t < n; t++) {
+      if (!S.bz[t]) continue;
+      const e = out[out.length - 1];
+      if (e && t - e.b <= 30) { e.b = t; e.peak = Math.max(e.peak, H[t]); } else out.push({ a: t, b: t, peak: H[t] });
+    }
+    const near = (t, list, k) => (list || []).some(d => Math.abs((Date.parse(d) - t0) / DAY - t) <= k);
+    const drop = a => { let lo = P[a]; for (let j = a; j <= Math.min(n - 1, a + 365); j++) if (P[j] > 0 && P[j] < lo) lo = P[j]; return lo / P[a] - 1; };
+    for (const e of out) {
+      e.p = P[e.a]; e.drop = drop(e.a); e.full = e.a + 365 <= n - 1; e.ret = e.full ? P[e.a + 365] / e.p - 1 : null;
+      e.low = near(e.a, D.ev && D.ev.lows, 90);
+      e.ctx = e.low ? '<b style="color:#3ecf6e">Cycle low</b>' : e.drop < -0.25 ? '<b style="color:#ef5350">False signal</b> (fell ' + Math.round(-e.drop * 100) + '% more)' : near(e.a, D.ev && D.ev.highs, 120) ? 'Near a cycle high' : 'Bull market';
+    }
+    return out;
+  }
+
+  function renderSide() {
+    const box = document.getElementById('wh-val'), tb = document.getElementById('wh-eps');
+    if (box && D.bz) {
+      const t = S.head.length - 1, v = S.head[t], on = S.bz[t];
+      let wmax = null; for (let j = t; j >= 0 && S.win[j]; j--) if (S.head[j] != null && (wmax == null || S.head[j] > wmax)) wmax = S.head[j];
+      box.innerHTML = `<span class="wh-zone ${on ? 'on' : ''}">Bottom level: ${on ? 'REACHED' : S.win[t] ? 'not reached' : 'outside a midterm window'}</span>` +
+        `<span class="ipo-dim">${S.win[t] ? `Midterm window ${dateOf(t).getUTCFullYear()} is open · Big Orders today ${fmtS(v)}, highest in this window ${fmtS(wmax)}, bottom level ${D.bz.score}` : `Big Orders ${fmtS(v)} · the bottom level is only read in US midterm years (and the January after)`}</span>`;
+    }
+    if (tb) {
+      const eps = episodes(), lows = eps.filter(e => e.low).length, bad = eps.filter(e => !e.low && e.drop < -0.25).length;
+      const pc = v => (v == null ? 'open' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%');
+      const col = v => (v == null ? '' : v >= 0 ? 'color:#3ecf6e' : 'color:#ef5350');
+      tb.innerHTML = `<div class="ipo-lbl" style="margin:14px 0 4px;">Every time Big Orders reached the bottom level (${D.bz.score}) in a midterm window</div>` +
+        `<p class="ipo-dim" style="margin:0 0 8px;font-size:12px;">${eps.length} times: ${lows} at the cycle low, ${bad} false signal${bad === 1 ? '' : 's'} that fell more than 25% further. Big Orders measures how intense the flows are, not their direction, so a crash shortly before the final low can look the same as the low itself.</p>` +
+        `<table class="wh-tbl"><thead><tr><th>Period</th><th>Peak</th><th>BTC at start</th><th>Biggest drop in the next 12 months</th><th>12-month return</th><th>Context</th></tr></thead><tbody>` +
+        eps.map(e => `<tr><td>${fmtDate(e.a)}${e.b > e.a ? ' – ' + fmtDate(e.b) : ''}</td><td>${e.peak.toFixed(2)}</td><td>${fmtUsd(e.p)}</td><td style="${col(e.drop < -0.25 ? -1 : 1)}">${pc(e.drop)}</td><td style="${col(e.ret)}">${pc(e.ret)}</td><td>${e.ctx}</td></tr>`).join('') +
+        `</tbody></table>`;
+    }
   }
 
   function seg(key, opts) {
@@ -87,7 +128,16 @@
         #wh-root .wh-seg button.on{color:#4a9eff;background:rgba(74,158,255,.1)}
         #wh-root .wh-cut{width:62px}
         #wh-root .wh-head{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;margin:6px 0 8px}
-        @media (max-width:700px){#wh-root .wh-grid{grid-template-columns:1fr}}
+        #wh-root .wh-zone{font:600 13px Inter,sans-serif;padding:3px 10px;border-radius:6px;background:rgba(255,255,255,.06);color:var(--text-muted)}
+        #wh-root .wh-zone.on{background:rgba(62,207,110,.16);color:#3ecf6e}
+        #wh-root #wh-val{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 8px}
+                #wh-root .wh-chip{font-size:11px;padding:3px 8px;border-radius:12px;border:1px solid rgba(255,255,255,.1);color:var(--text-muted)}
+        #wh-root .wh-chip.ok{border-color:rgba(62,207,110,.5);color:#3ecf6e}
+        #wh-root .wh-chip b{font-weight:500;color:var(--text)}
+        #wh-root .wh-tbl{width:100%;border-collapse:collapse;font-size:12px}
+        #wh-root .wh-tbl th{text-align:left;font-weight:500;color:var(--text-muted);border-bottom:1px solid rgba(255,255,255,.1);padding:5px 8px}
+        #wh-root .wh-tbl td{padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.05);color:var(--text)}
+        @media (max-width:700px){#wh-root .wh-grid{grid-template-columns:1fr}#wh-root .wh-tbl{font-size:11px}}
       </style>
       <div class="ipo-lbl" style="margin:0 0 6px;">Input weights</div>
       <div class="wh-grid">${cards}</div>
@@ -100,6 +150,8 @@
       <div class="wh-row">
         <label class="ipo-check"><input type="checkbox" data-k="hHi"> Headline highlights ≥ <input class="ipo-input wh-cut" type="number" min="0" max="1" step="0.05" value="0.7" data-k="hCut"></label>
         <label class="ipo-check"><input type="checkbox" data-k="cHi"> Component highlights ≥ <input class="ipo-input wh-cut" type="number" min="0" max="1" step="0.05" value="0.7" data-k="cCut"></label>
+        <label class="ipo-check"><input type="checkbox" data-k="bz" checked> Bottom level (midterm years)</label>
+        <label class="ipo-check"><input type="checkbox" data-k="ev" checked> Past cycle lows / highs</label>
       </div>
       <div class="ipo-legend" style="justify-content:center;margin-bottom:6px;">
         <span class="ipo-dim" style="align-self:center;">Highlight:</span>
@@ -109,11 +161,13 @@
         <span class="ipo-dim" style="align-self:center;">Show trend:</span>
         ${D.groups.map(g => `<span class="ipo-key off" data-show="${g.id}"><i style="background:${g.color}"></i>${g.label}</span>`).join('')}
       </div>
-      <div class="wh-head"><b style="color:var(--text);font-size:15px;">Whale Activity Score</b><span class="ipo-dim" id="wh-latest"></span></div>
-      <div class="ipo-wrap" style="height:520px;"><canvas></canvas><div class="ipo-tip"></div></div>`;
+      <div class="wh-head"><b style="color:var(--text);font-size:15px;">Big Orders</b><span class="ipo-dim" id="wh-latest"></span></div>
+      <div id="wh-val"></div>
+      <div class="ipo-wrap" style="height:520px;"><canvas></canvas><div class="ipo-tip"></div></div>
+      <div id="wh-eps"></div>`;
     canvas = root.querySelector('canvas'); tip = root.querySelector('.ipo-tip');
 
-    const redraw = () => { compute(); draw(); };
+    const redraw = () => { compute(); draw(); renderSide(); };
     root.querySelectorAll('.wh-sl input').forEach(el => el.addEventListener('input', () => {
       st.w[el.dataset.id] = +el.value; el.nextElementSibling.textContent = (+el.value).toFixed(2); redraw();
     }));
@@ -143,6 +197,7 @@
     canvas.addEventListener('dblclick', reset);
     window.addEventListener('resize', () => { if (root.offsetParent) draw(); });
     compute();
+    renderSide();
     return true;
   }
 
@@ -190,7 +245,9 @@
     const latest = document.getElementById('wh-latest');
     if (latest) latest.textContent = `Latest: ${fmtS(S.head[last])} (${dateOf(last).toISOString().slice(0, 10)})`;
 
-    // highlights first, under everything
+    // midterm windows (faint), bottom level, then highlights, under everything
+    if (st.bz && D.bz && D.bz.midterm) { g.fillStyle = 'rgba(255,255,255,0.035)'; for (let i = i0; i <= i1; i += step) if (S.win[i]) g.fillRect(X(i), T, Math.max(1, X(i + step) - X(i)), ph); }
+    if (st.bz) { g.fillStyle = C.zone; for (let i = i0; i <= i1; i += step) { let on = false; for (let j = i; j < i + step && j <= i1; j++) if (S.bz[j]) { on = true; break; } if (on) g.fillRect(X(i), T, Math.max(1, X(i + step) - X(i)), ph); } }
     if (st.hHi || st.cHi) for (let i = i0; i <= i1; i += step) { const c = shade(i, step, i1); if (c) { g.fillStyle = c; g.fillRect(X(i), T, Math.max(1, X(i + step) - X(i)), ph); } }
 
     // left axis: price
@@ -225,6 +282,17 @@
     g.save(); g.translate(14, T + ph / 2); g.rotate(-Math.PI / 2); g.textBaseline = 'middle'; g.fillStyle = C.label; g.fillText('BTC Price ($)', 0, 0); g.restore();
     g.save(); g.translate(W - 6, T + ph / 2); g.rotate(Math.PI / 2); g.textBaseline = 'middle'; g.fillStyle = C.label; g.fillText('Activity Score', 0, 0); g.restore();
 
+    // past cycle lows (green) and highs (red)
+    if (st.ev && D.ev) {
+      g.save(); g.setLineDash([4, 4]); g.lineWidth = 1; g.textAlign = 'center'; g.textBaseline = 'top'; g.font = '10px Inter, sans-serif';
+      for (const [list, col, lbl] of [[D.ev.lows, C.low, 'Low'], [D.ev.highs, C.high, 'High']]) for (const d of list || []) {
+        const i = (Date.parse(d) - t0) / DAY; if (i < i0 || i > i1) continue;
+        const x = X(i); g.strokeStyle = col; g.globalAlpha = 0.7; g.beginPath(); g.moveTo(x, T + 14); g.lineTo(x, T + ph); g.stroke();
+        g.globalAlpha = 1; g.fillStyle = col; g.fillText(lbl, x, T + 2);
+      }
+      g.restore();
+    }
+
     // lines: score under price, like the original
     if (st.type === 'raw') { g.lineWidth = 1; g.strokeStyle = C.score; line(g, S.head, i0, i1, X, Ys, step, () => true); }
     for (const gr of D.groups) if (st.cShow[gr.id]) { g.lineWidth = 1.2; g.strokeStyle = gr.color; line(g, S.comp[gr.id], i0, i1, X, Ys, step, () => true); }
@@ -254,7 +322,8 @@
     const ranked = D.groups.map(gr => ({ gr, v: S.comp[gr.id][i] })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
     tip.innerHTML = `<b>${fmtDate(i)}</b>` +
       `<div><i style="background:${C.price}"></i>BTC <span>${fmtUsd(D.price[i])}</span></div>` +
-      `<div><i style="background:${C.score}"></i>Whale Activity Score <span>${fmtS(h)}</span></div>` +
+      `<div><i style="background:${C.score}"></i>Big Orders <span>${fmtS(h)}</span></div>` +
+      (S.bz[i] ? `<div><i style="background:${C.low}"></i>Bottom zone</div>` : '') +
       ranked.map(({ gr, v }) => `<div><i style="background:${gr.color}"></i>${gr.label} <span>${fmtS(v)}</span></div>`).join('');
     tip.style.display = 'block';
     tip.style.left = (cx > canvas.clientWidth / 2 ? Math.max(4, cx - tip.offsetWidth - 14) : cx + 14) + 'px';
