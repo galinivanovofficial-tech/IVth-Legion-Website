@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { buildTerminal } from './terminal-data.js';
 import { updateMiningCost } from './mining-cost.js';
 import { buildWhale } from './whale-data.js';
+import { buildFed } from './fed-data.js';
 import { config } from './config.js';
 import { requireAuth, rateLimit } from './auth.js';
 import { clearChartCaches } from './markets.js';
@@ -12,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Generated chart data goes to the writable data dir (in production public/ is read-only inside the image).
 // The routes below serve the fresh copy and fall back to the one baked into public/.
 export const OUT = path.join(config.dataDir, 'charts');
-export const DATA_FILES = ['data-risk.js', 'data-roi.js', 'data-fng.js', 'onchain-terminal.js', 'mining-cost.js', 'whale-activity.js'];
+export const DATA_FILES = ['data-risk.js', 'data-roi.js', 'data-fng.js', 'onchain-terminal.js', 'mining-cost.js', 'whale-activity.js', 'fed-rates.js'];
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 export function registerDataFileRoutes(router) {
@@ -51,7 +52,8 @@ async function fetchAllBitstamp() {
     for (const bar of ohlc) {
       const ts = Number(bar.timestamp);
       const close = parseFloat(bar.close);
-      if (ts && close > 0 && ts >= 1293840000) rows.push({ ts, close });
+      // o/h/l are kept for the weekly candles of the Fed Rates chart (LEG-124)
+      if (ts && close > 0 && ts >= 1293840000) rows.push({ ts, o: parseFloat(bar.open), h: parseFloat(bar.high), l: parseFloat(bar.low), close });
     }
     start = Number(ohlc[ohlc.length - 1].timestamp) + 86400;
     await new Promise(r => setTimeout(r, 300));
@@ -177,6 +179,7 @@ export async function refreshData() {
   try { await buildTerminal(); } catch (e) { console.log('[data] Terminal price build failed:', e.message); }
   try { await updateMiningCost(); } catch (e) { console.log('[data] Mining cost update failed:', e.message); }
   try { await buildWhale(); } catch (e) { console.log('[data] Whale activity build failed:', e.message); }
+  try { await buildFed(rows); } catch (e) { console.log('[data] Fed rates build failed:', e.message); }
 
   console.log('[data] All data files refreshed');
 }

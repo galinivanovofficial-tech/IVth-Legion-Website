@@ -2296,6 +2296,7 @@ div.ipo-note p{margin:0 0 8px}
         <button class="chart-tab" onclick="switchChartTab('terminal', this)">Terminal Price</button>
         <button class="chart-tab" onclick="switchChartTab('mvrvz', this)">MVRV Z-Score</button>
         <button class="chart-tab" onclick="switchChartTab('whale', this)">Big Orders</button>
+        <button class="chart-tab" onclick="switchChartTab('fed', this)">Fed Rates</button>
         <button class="chart-tab" onclick="switchChartTab('ethreg', this)">ETH Regression Bands</button>
         <button class="chart-tab" onclick="switchChartTab('ethcyc', this)">ETH Cycle Bands</button>
         <button class="chart-tab" onclick="switchChartTab('halving', this)">Halving Progress</button>
@@ -2413,6 +2414,34 @@ div.ipo-note p{margin:0 0 8px}
             <strong style="color:var(--text);">How to use it:</strong> move the input weights, smooth with a moving average, or switch on highlights to shade days above a cutoff (grey = headline, colour = the highest selected component). Hover for all four component scores ranked. Drag to zoom, double-click to reset. These controls change this view only.<br>
             <strong style="color:var(--text);">Data:</strong> Google BigQuery public Bitcoin data (every transaction, from 2012), Coin Metrics and blockchain.com (from 2012), BGeometrics wallet cohorts and coin days destroyed (from late 2022, so the holder and coin-age groups start then). Refreshed every 12 hours. An analysis tool, not investment advice.
           </p>
+        </div>
+      </div>
+
+      <!-- ── Fed Rates: BTC candles with the market's Fed rate profile for the next ~12 months (LEG-124) ── -->
+      <div class="chart-sub" id="chartSub-fed" style="display:none;">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">🏦 Fed Rates</span>
+            <span class="panel-badge">1D · 1W · 1M · since 2011</span>
+          </div>
+          <div id="fed-root" class="ipo-root"></div>
+          <div class="chart-note" style="margin:4px 16px 16px;">
+            <p style="margin:0 0 10px;font-size:13.5px;color:var(--text);">Bitcoin often falls when the market stops expecting rate hikes it had counted on, and rises when it stops expecting cuts. This chart shows those expectations week by week, next to the price.</p>
+            <p style="margin:0 0 4px;"><strong style="color:var(--text);">How to read it</strong></p>
+            <ol style="margin:0 0 10px;padding-left:20px;line-height:1.7;">
+              <li><strong style="color:var(--text);">Top:</strong> Bitcoin's price, one candle per day, week or month.</li>
+              <li><strong style="color:var(--text);">Bars under each candle:</strong> where the market thinks the Fed rate will be at a meeting ahead. Each row is one rate level; a longer bar means more likely. <span style="color:rgb(239,83,80);">Red</span> = higher than now (hikes), <span style="color:rgb(150,155,175);">grey</span> = same as now, <span style="color:rgb(62,207,110);">green</span> = lower (cuts).</li>
+              <li><strong style="color:var(--text);">More profiles:</strong> add as many as you like with <em>Add a profile</em>. <em>From now</em> shows the rate level at that meeting. <em>From a later point</em> leaves the nearer meetings out and shows only how many hikes or cuts the market expects inside that window — for example <em>after the next meeting → ~3 months</em>, or <em>after ~3 months → ~6 months</em>. Each profile has its own colour. On its chip: ↑ ↓ (or drag the chip) changes the order, ⧉ lays it over the profile above in the same panel — the first one stays filled, the overlaid ones are drawn as outlines in their colour (zoomed out: a line through their most likely level) — and × removes it. Your setup is remembered in this browser.</li>
+              <li><strong style="color:var(--text);">Gold lines:</strong> solid = the Fed rate at that time. Dashed = the rate the Fed really set at that meeting, so you can see when the market guessed wrong.</li>
+              <li><strong style="color:var(--text);">Numbers at the bottom:</strong> <em>Hikes expected</em> = how many 0.25% hikes the market expects until that meeting (−1 means one cut). <em>vs last week</em> = how that changed in one candle: <span style="color:rgb(239,83,80);">▲</span> hikes added, <span style="color:rgb(62,207,110);">▼</span> hikes removed. <em>BTC %</em> = Bitcoin's move in that candle. When the Fed actually hikes, <em>Hikes expected</em> drops by one, because that hike is no longer in the future.</li>
+            </ol>
+            <p style="margin:0 0 10px;"><strong style="color:var(--text);">Example, 2018–2019:</strong> in October 2018 the bars were red — the market expected about two more hikes within six months. By January 2019 they had turned grey: no hikes expected any more, and none came. Over the same weeks BTC fell from about $6,500 to $3,400.</p>
+            <p style="margin:0 0 10px;"><strong style="color:var(--text);">Tips:</strong> hover a candle to see the full table for that week — every meeting in the next 12 months and the chance of each rate level. Drag across the chart to zoom, double-click to reset. Zoomed out, the bars turn into a colour band: the brighter, the more likely.</p>
+            <details style="margin:0;">
+              <summary style="cursor:pointer;color:var(--text);font-weight:600;">Method and data</summary>
+              <p style="margin:6px 0 0;">The chances come from 30-Day Fed Funds futures, with the same method as the CME FedWatch tool: each monthly contract prices the average rate expected for that month, which gives the rate expected after each meeting; each meeting is split between the two nearest 0.25% outcomes and the splits are chained meeting after meeting. Every trading day since 2011 has values; weekends keep Friday's. Checked against CME FedWatch's own history (usually within 1–3 points) and against every Fed decision since 2011. Sources: CBOT futures (history from TradingView, live prices from Yahoo Finance), New York Fed (Fed funds rate and target range), Bitstamp (BTC from August 2011), federalreserve.gov (meeting dates). Markers on top are the Fed's decisions: ▲ hike, ▼ cut, ● hold. History and market pricing, not a forecast or investment advice.</p>
+            </details>
+          </div>
         </div>
       </div>
 
@@ -3187,6 +3216,8 @@ div.ipo-note p{margin:0 0 8px}
 <script src="mvrvz-chart.js?v=4"></script>
 <script src="whale-activity.js?v=20261205i"></script>
 <script src="whale-chart.js?v=9"></script>
+<script src="fed-rates.js?v=20261216g"></script>
+<script src="fed-chart.js?v=11"></script>
 <script src="eth-regression-chart.js?v=3"></script>
 <script src="halving-chart.js?v=1"></script>
 <script src="recession-map.js?v=5"></script>
@@ -3390,6 +3421,7 @@ div.ipo-note p{margin:0 0 8px}
     if (tab === 'terminal' && window.LegionTerminal) window.LegionTerminal.draw();
     if (tab === 'mvrvz' && window.LegionMVRVZ) window.LegionMVRVZ.draw();
     if (tab === 'whale' && window.LegionWhale) window.LegionWhale.draw();
+    if (tab === 'fed' && window.LegionFed) window.LegionFed.draw();
     if (tab === 'halving' && window.LegionHalving) window.LegionHalving.draw();
     if ((tab === 'ethreg' || tab === 'ethcyc') && window.LegionETHReg) window.LegionETHReg.draw(tab === 'ethcyc' ? 'cyc' : 'ext');
     if (tab === 'miningCost' && window.LegionMiningCost) window.LegionMiningCost.draw();
@@ -5070,6 +5102,10 @@ div.ipo-note p{margin:0 0 8px}
     reloadDataScript('whale-activity.js', function(){
       var wr = document.getElementById('wh-root');
       if (wr) { wr.innerHTML = ''; wr.removeAttribute('data-ready'); if (wr.offsetParent && window.LegionWhale) window.LegionWhale.draw(); }
+    });
+    reloadDataScript('fed-rates.js', function(){
+      var fr = document.getElementById('fed-root');
+      if (fr && window.LegionFed) { window.LegionFed.reset(); if (fr.offsetParent) window.LegionFed.draw(); }
     });
     reloadDataScript('mining-cost.js', function(){
       var mc = document.getElementById('mc-root');
